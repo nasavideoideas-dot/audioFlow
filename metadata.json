@@ -1,0 +1,6 @@
+{
+  "name": "AUDIOFLOW - Cinematic Audio-Reactive Motion Design Tool",
+  "description": "Browser-based motion design tool for generating cinematic, audio-reactive visual experiences with WebGL shaders, real-time Web Audio analysis, and high-fidelity video export.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
