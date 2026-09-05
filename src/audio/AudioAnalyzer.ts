@@ -6,6 +6,7 @@ export class AudioAnalyzer {
   private timeData: Uint8Array;
   private floatFreqData: Float32Array;
   private floatTimeData: Float32Array;
+  private smoothedSpectrum: Float32Array;
 
   // Smoothed values to avoid visual jitter
   private bassSmooth = 0;
@@ -18,20 +19,21 @@ export class AudioAnalyzer {
   private prevSpectrum: Float32Array;
 
   // Beat detection state
-  private beatCutoff = 0.45;
-  private beatDecayRate = 0.92;
+  private beatCutoff = 0.35;
+  private beatDecayRate = 0.91;
   private beatHoldFrames = 0;
 
   constructor(analyser: AnalyserNode) {
     this.analyser = analyser;
     this.analyser.fftSize = 1024;
-    this.analyser.smoothingTimeConstant = 0.8;
+    this.analyser.smoothingTimeConstant = 0.75;
 
     const binCount = this.analyser.frequencyBinCount;
     this.freqData = new Uint8Array(binCount);
     this.timeData = new Uint8Array(binCount);
     this.floatFreqData = new Float32Array(binCount);
     this.floatTimeData = new Float32Array(binCount);
+    this.smoothedSpectrum = new Float32Array(binCount);
     this.prevSpectrum = new Float32Array(binCount);
   }
 
@@ -48,12 +50,15 @@ export class AudioAnalyzer {
     }
   ): AudioFeatures {
     if (!isPlaying) {
-      // Gentle decay when paused
+      // Gentle exponential decay when paused so scenes transition smoothly
       this.bassSmooth *= 0.9;
       this.midSmooth *= 0.9;
       this.trebleSmooth *= 0.9;
       this.energySmooth *= 0.9;
       this.beatPulse *= 0.85;
+      for (let i = 0; i < this.smoothedSpectrum.length; i++) {
+        this.smoothedSpectrum[i] *= 0.9;
+      }
 
       return {
         bassValue: this.bassSmooth,
@@ -65,7 +70,7 @@ export class AudioAnalyzer {
         peakEnergy: 0,
         beatPulse: this.beatPulse,
         onsetValue: 0,
-        spectrum: this.floatFreqData,
+        spectrum: this.smoothedSpectrum,
         waveform: this.floatTimeData,
         currentTime,
         duration,
@@ -80,7 +85,8 @@ export class AudioAnalyzer {
     const nyquist = (this.analyser.context.sampleRate || 44100) / 2;
     const hzPerBin = nyquist / binCount;
 
-    // Convert to 0..1 float arrays
+    // Convert to 0..1 float arrays & apply smoothing factor
+    const alpha = Math.max(0.05, Math.min(0.98, 1 - sensitivities.smoothing));
     let totalEnergy = 0;
     let peak = 0;
     let spectralFlux = 0;
@@ -88,6 +94,9 @@ export class AudioAnalyzer {
     for (let i = 0; i < binCount; i++) {
       const val = this.freqData[i] / 255;
       this.floatFreqData[i] = val;
+      // Per-bin frequency smoothing according to user smoothing factor
+      this.smoothedSpectrum[i] += (val - this.smoothedSpectrum[i]) * alpha;
+
       totalEnergy += val * val;
       if (val > peak) peak = val;
 
@@ -141,8 +150,7 @@ export class AudioAnalyzer {
     }
     const rawTreble = (trebleSum / Math.max(1, trebleEndBin - highMidEndBin)) * sensitivities.trebleSensitivity;
 
-    // Smoothing with lerp
-    const alpha = Math.max(0.05, Math.min(0.98, 1 - sensitivities.smoothing));
+    // Smoothing with lerp using alpha computed above
     this.bassSmooth += (rawBass - this.bassSmooth) * alpha;
     this.lowMidSmooth += (rawLowMid - this.lowMidSmooth) * alpha;
     this.midSmooth += (rawMid - this.midSmooth) * alpha;
@@ -152,19 +160,19 @@ export class AudioAnalyzer {
 
     // Beat detection algorithm
     // Combine bass energy and flux with sensitivity
-    const beatTriggerVal = (rawBass * 0.7 + (spectralFlux / binCount) * 4.0) * sensitivities.beatSensitivity;
+    const beatTriggerVal = (rawBass * 0.75 + (spectralFlux / binCount) * 4.5) * sensitivities.beatSensitivity;
 
     if (this.beatHoldFrames > 0) {
       this.beatHoldFrames--;
-    } else if (beatTriggerVal > this.beatCutoff && beatTriggerVal > this.bassSmooth * 1.15) {
+    } else if (beatTriggerVal > this.beatCutoff && beatTriggerVal > this.bassSmooth * 1.08) {
       this.beatPulse = 1.0;
-      this.beatCutoff = Math.max(0.3, beatTriggerVal * 1.1);
-      this.beatHoldFrames = 6; // prevent rapid double triggering
+      this.beatCutoff = Math.max(0.2, beatTriggerVal * 1.08);
+      this.beatHoldFrames = 5; // prevent rapid double triggering
     }
 
     // Exponential decay of beat pulse and adaptive cutoff
     this.beatPulse *= this.beatDecayRate;
-    this.beatCutoff = Math.max(0.35, this.beatCutoff * 0.985);
+    this.beatCutoff = Math.max(0.2, this.beatCutoff * 0.98);
 
     const normOnset = Math.min(1.0, (spectralFlux / binCount) * 8.0);
 
@@ -178,7 +186,7 @@ export class AudioAnalyzer {
       peakEnergy: Math.min(1.0, peak),
       beatPulse: Math.min(1.0, Math.max(0, this.beatPulse)),
       onsetValue: normOnset,
-      spectrum: this.floatFreqData,
+      spectrum: this.smoothedSpectrum,
       waveform: this.floatTimeData,
       currentTime,
       duration,
@@ -194,6 +202,7 @@ export class AudioAnalyzer {
     this.trebleSmooth = 0;
     this.energySmooth = 0;
     this.beatPulse = 0;
+    this.smoothedSpectrum.fill(0);
     this.prevSpectrum.fill(0);
   }
 }

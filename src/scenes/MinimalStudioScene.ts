@@ -53,26 +53,28 @@ export class MinimalStudioScene implements IVisualScene {
 
     this.time += ctx.delta;
 
-    const bass = ctx.features.bassValue * ctx.targets.deformation;
-    const beat = ctx.features.beatPulse * ctx.targets.scalePulse;
+    const bass = (ctx.bass ?? ctx.features.bassValue) * ctx.targets.deformation;
+    const mid = (ctx.mid ?? ctx.features.midValue) * ctx.targets.rotation;
+    const beat = (ctx.beatPulse ?? ctx.features.beatPulse) * ctx.targets.scalePulse;
 
-    // Very subtle, dignified breathing scale
-    const scale = 1.0 + bass * 0.08 + beat * 0.05;
+    // Dignified breathing scale
+    const scale = 1.0 + bass * 0.16 * ctx.targets.deformation + beat * 0.18 * ctx.targets.scalePulse;
     this.heroMesh.scale.set(scale, scale, scale);
 
     // Subtle majestic architectural rotation
-    this.heroMesh.rotation.y += ctx.delta * 0.2 * ctx.motion.speed;
-    this.heroMesh.rotation.x = Math.sin(this.time * 0.3) * 0.05;
+    this.heroMesh.rotation.y += ctx.delta * 0.2 * ctx.motion.speed * (0.8 + ctx.targets.rotation * 0.4);
+    this.heroMesh.rotation.x = Math.sin(this.time * 0.3) * 0.08 * (1.0 + mid * 0.5);
 
     // Gentle float on Y
-    this.heroMesh.position.y = 0.4 + Math.sin(this.time * 0.6) * 0.08 + bass * 0.1;
+    this.heroMesh.position.y = 0.4 + Math.sin(this.time * 0.6) * 0.08 + bass * 0.2 * ctx.targets.deformation;
 
     // Color and roughness
     this.material.color.set(ctx.config.primaryColor);
     this.material.roughness = ctx.config.roughness;
 
     if (this.studioLight) {
-      this.studioLight.intensity = 12 + bass * 8 + beat * 6;
+      this.studioLight.intensity =
+        12 + bass * 14 * ctx.targets.deformation + beat * 12 * ctx.targets.scalePulse + ctx.effects.glow * ctx.targets.glowIntensity * 6;
     }
   }
 

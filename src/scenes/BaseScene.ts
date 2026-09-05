@@ -11,6 +11,17 @@ export interface SceneRenderContext {
   motion: MotionConfig;
   effects: EffectsConfig;
   camera: THREE.PerspectiveCamera;
+
+  // Direct audio inputs matching VisualWorldProps
+  frequencyData: Float32Array;
+  beatPulse: number;
+  energy: number;
+  bass: number;
+  mid: number;
+  treble: number;
+  waveform: Float32Array;
+  currentTime: number;
+  isPlaying: boolean;
 }
 
 export interface IVisualScene {

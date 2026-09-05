@@ -10,6 +10,7 @@ import { BlackHoleScene } from './BlackHoleScene';
 import { MinimalStudioScene } from './MinimalStudioScene';
 import { ChromaticFieldScene } from './ChromaticFieldScene';
 import { AudioDNAScene } from './AudioDNAScene';
+import { ShaderLibraryScene } from './ShaderLibraryScene';
 
 export interface WorldMetadata {
   id: WorldId;
@@ -101,6 +102,14 @@ export const VISUAL_WORLDS: WorldMetadata[] = [
     description: 'Base-pair rungs expand and twist as the song progresses from intro to build to drop.',
     audioSignature: 'Song Progress: Twist • Bass: Rung Span • Beat: Shimmer',
   },
+  {
+    id: 'shader-library',
+    name: 'GLSL Shader Library',
+    category: 'Procedural Shaders',
+    tagline: 'Pre-built mathematical GLSL visual templates (Pulse, Flow, Geometric, Cyber Grid, etc.) reacting to audio.',
+    description: 'Pure WebGL GLSL vertex and fragment shaders modulated in real time by audio frequency, beat pulses, and waveforms.',
+    audioSignature: 'Beat: Shockwaves & Flash • Bass: Fluid Wave & Symmetry • Mid: Currents • Treble: Caustics',
+  },
 ];
 
 export function createVisualScene(worldId: WorldId): IVisualScene {
@@ -125,6 +134,8 @@ export function createVisualScene(worldId: WorldId): IVisualScene {
       return new ChromaticFieldScene();
     case 'audio-dna':
       return new AudioDNAScene();
+    case 'shader-library':
+      return new ShaderLibraryScene();
     default:
       return new LiquidSpectrumScene();
   }

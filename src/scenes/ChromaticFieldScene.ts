@@ -44,30 +44,30 @@ export class ChromaticFieldScene implements IVisualScene {
 
     this.time += ctx.delta;
 
-    const bass = ctx.features.bassValue * ctx.targets.deformation;
-    const mid = ctx.features.midValue;
-    const treble = ctx.features.trebleValue;
-    const beat = ctx.features.beatPulse * ctx.targets.scalePulse;
+    const bass = (ctx.bass ?? ctx.features.bassValue) * ctx.targets.deformation;
+    const mid = (ctx.mid ?? ctx.features.midValue) * ctx.targets.rotation;
+    const treble = (ctx.treble ?? ctx.features.trebleValue) * (1.0 + ctx.targets.glowIntensity * 0.3);
+    const beat = (ctx.beatPulse ?? ctx.features.beatPulse) * ctx.targets.scalePulse;
 
     // Controlled color evolution around the color wheel
-    const hue = (this.time * 0.08 + treble * 0.2) % 1.0;
+    const hue = (this.time * 0.08 + treble * 0.2 + ctx.targets.colorShift * 0.3) % 1.0;
     this.material.color.setHSL(hue, 0.85, 0.55);
     this.cageMaterial.color.setHSL((hue + 0.35) % 1.0, 0.9, 0.65);
 
     // Audio-driven scale & rotation
-    const scale = 1.0 + bass * 0.3 + beat * 0.25;
+    const scale = 1.0 + bass * 0.35 * ctx.targets.deformation + beat * 0.28 * ctx.targets.scalePulse;
     this.mainMesh.scale.set(scale, scale, scale);
 
-    const cageScale = 1.15 + mid * 0.35;
+    const cageScale = 1.15 + mid * 0.35 * ctx.targets.rotation;
     this.outerCage.scale.set(cageScale, cageScale, cageScale);
 
-    this.mainMesh.rotation.x += ctx.delta * 0.5 * ctx.motion.speed;
-    this.mainMesh.rotation.y += ctx.delta * 0.7 * ctx.motion.speed;
+    this.mainMesh.rotation.x += ctx.delta * 0.5 * ctx.motion.speed * (0.8 + ctx.targets.rotation * 0.4);
+    this.mainMesh.rotation.y += ctx.delta * 0.7 * ctx.motion.speed * (0.8 + ctx.targets.rotation * 0.4);
 
-    this.outerCage.rotation.x -= ctx.delta * 0.4;
-    this.outerCage.rotation.z += ctx.delta * 0.5;
+    this.outerCage.rotation.x -= ctx.delta * 0.4 * (0.8 + ctx.targets.particleSpeed * 0.4);
+    this.outerCage.rotation.z += ctx.delta * 0.5 * (0.8 + ctx.targets.particleSpeed * 0.4);
 
-    this.cageMaterial.opacity = 0.3 + beat * 0.5 + treble * 0.3;
+    this.cageMaterial.opacity = 0.3 + beat * 0.5 * ctx.targets.scalePulse + treble * 0.3 * ctx.targets.glowIntensity;
   }
 
   public getCameraHint() {

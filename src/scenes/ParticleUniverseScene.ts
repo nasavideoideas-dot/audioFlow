@@ -73,10 +73,10 @@ export class ParticleUniverseScene implements IVisualScene {
 
     this.time += ctx.delta;
 
-    const bass = ctx.features.bassValue * ctx.targets.deformation;
-    const mid = ctx.features.midValue * ctx.targets.particleSpeed;
-    const treble = ctx.features.trebleValue;
-    const beat = ctx.features.beatPulse * ctx.targets.scalePulse;
+    const bass = (ctx.bass ?? ctx.features.bassValue) * ctx.targets.deformation;
+    const mid = (ctx.mid ?? ctx.features.midValue) * ctx.targets.particleSpeed;
+    const treble = (ctx.treble ?? ctx.features.trebleValue) * (1.0 + ctx.targets.glowIntensity * 0.3);
+    const beat = (ctx.beatPulse ?? ctx.features.beatPulse) * ctx.targets.scalePulse;
 
     const positions = this.geometry.attributes.position.array as Float32Array;
     const colors = this.geometry.attributes.color.array as Float32Array;
@@ -85,22 +85,22 @@ export class ParticleUniverseScene implements IVisualScene {
     const accentCol = new THREE.Color(ctx.config.accentColor);
 
     // Apply beat burst impulses
-    if (beat > 0.85) {
+    if (beat > 0.6) {
       for (let i = 0; i < this.count; i++) {
         const x = positions[i * 3];
         const y = positions[i * 3 + 1];
         const z = positions[i * 3 + 2];
         const dist = Math.max(0.1, Math.sqrt(x * x + y * y + z * z));
-        const impulse = (beat * 3.5) / dist;
+        const impulse = (beat * 3.8 * ctx.targets.scalePulse) / dist;
         this.burstVelocities[i * 3] += (x / dist) * impulse;
         this.burstVelocities[i * 3 + 1] += (y / dist) * impulse;
         this.burstVelocities[i * 3 + 2] += (z / dist) * impulse;
       }
     }
 
-    const flowSpeed = (0.5 + mid * 1.5) * ctx.motion.speed;
+    const flowSpeed = (0.5 + mid * 1.5) * ctx.motion.speed * (0.8 + ctx.targets.particleSpeed * 0.4);
     const turbulence = treble * 1.2 * ctx.motion.intensity;
-    const expansion = 1.0 + bass * 0.45;
+    const expansion = 1.0 + bass * 0.5 * ctx.targets.deformation;
 
     for (let i = 0; i < this.count; i++) {
       const idx = i * 3;

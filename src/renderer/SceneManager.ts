@@ -1,7 +1,13 @@
 import * as THREE from 'three';
+import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
+import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
+import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
+import { CinemaEffectsShader } from './CinemaEffectsShader';
 import { IVisualScene, SceneRenderContext } from '../scenes/BaseScene';
 import { createVisualScene } from '../scenes/sceneRegistry';
-import { AudioFeatures, EffectsConfig, MotionConfig, SceneConfig, WorldId } from '../types';
+import { AudioFeatures, DEFAULT_LIGHTING_CONFIG, EffectsConfig, MotionConfig, SceneConfig, WorldId } from '../types';
 import { EvaluatedTargets } from '../mappings/MappingEngine';
 
 export class SceneManager {
@@ -11,6 +17,13 @@ export class SceneManager {
   private camera: THREE.PerspectiveCamera;
   private activeWorldId: WorldId | null = null;
   private activeScene: IVisualScene | null = null;
+
+  // Postprocessing Composer and Passes
+  private composer: EffectComposer;
+  private renderPass: RenderPass;
+  private bloomPass: UnrealBloomPass;
+  private cinemaPass: ShaderPass;
+  private outputPass: OutputPass;
 
   // Camera Orbit state
   private orbitAngle = 0;
@@ -24,9 +37,16 @@ export class SceneManager {
   private manualOrbitX = 0;
   private manualOrbitY = 0;
 
-  // Scene lighting
+  // Export resolution lock state
+  private isExporting = false;
+
+  // Studio Three-Point Lighting Rig
+  private keyLight: THREE.DirectionalLight;
+  private fillLight: THREE.DirectionalLight;
+  private backRimLight: THREE.DirectionalLight;
+  private rimKickerLight: THREE.PointLight;
+  private hemiLight: THREE.HemisphereLight;
   private ambientLight: THREE.AmbientLight;
-  private dirLight: THREE.DirectionalLight;
 
   constructor(canvas: HTMLCanvasElement) {
     this.canvas = canvas;
@@ -41,19 +61,66 @@ export class SceneManager {
 
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.1;
+    this.renderer.toneMappingExposure = 1.15;
+    this.renderer.setClearColor(0x050608, 1.0);
 
     this.scene = new THREE.Scene();
+    this.scene.background = new THREE.Color(0x050608);
     this.camera = new THREE.PerspectiveCamera(45, 1, 0.1, 100);
     this.camera.position.set(0, 0, 7);
 
-    // Global ambient and key light
-    this.ambientLight = new THREE.AmbientLight(0xffffff, 0.4);
-    this.scene.add(this.ambientLight);
+    // Setup EffectComposer and Postprocessing Passes
+    this.composer = new EffectComposer(this.renderer);
 
-    this.dirLight = new THREE.DirectionalLight(0xffffff, 1.2);
-    this.dirLight.position.set(5, 10, 7);
-    this.scene.add(this.dirLight);
+    this.renderPass = new RenderPass(this.scene, this.camera);
+    this.composer.addPass(this.renderPass);
+
+    const initW = window.innerWidth || 1920;
+    const initH = window.innerHeight || 1080;
+
+    this.bloomPass = new UnrealBloomPass(
+      new THREE.Vector2(initW, initH),
+      1.25, // strength
+      0.45, // radius
+      0.15  // threshold
+    );
+    this.composer.addPass(this.bloomPass);
+
+    this.cinemaPass = new ShaderPass(CinemaEffectsShader);
+    this.composer.addPass(this.cinemaPass);
+
+    this.outputPass = new OutputPass();
+    this.composer.addPass(this.outputPass);
+
+    // 1. Key Light: High-intensity primary light at 45° elevation & angle
+    this.keyLight = new THREE.DirectionalLight(0xffffff, 2.8);
+    this.keyLight.position.set(6, 8, 7);
+    this.keyLight.castShadow = false;
+    this.scene.add(this.keyLight);
+
+    // 2. Fill Light: Positioned opposite key light, lifts harsh shadows
+    this.fillLight = new THREE.DirectionalLight(0xbfdbfe, 1.8);
+    this.fillLight.position.set(-7, 3, 5);
+    this.scene.add(this.fillLight);
+
+    // 3. Back / Rim Light: Positioned behind/above subject shining forward to sculpt edges & silhouettes
+    this.backRimLight = new THREE.DirectionalLight(0xe0e7ff, 2.5);
+    this.backRimLight.position.set(2, 7, -8);
+    this.scene.add(this.backRimLight);
+
+    // 4. Secondary Low-Rim Kicker Point Light: Eliminates dark dead-spots on bottom rear
+    this.rimKickerLight = new THREE.PointLight(0xffffff, 1.5, 30);
+    this.rimKickerLight.position.set(-4, -2, -6);
+    this.scene.add(this.rimKickerLight);
+
+    // 5. Hemisphere Light: Natural sky/ground gradient ensuring baseline visibility
+    this.hemiLight = new THREE.HemisphereLight(0xffffff, 0x1e293b, 0.85);
+    this.hemiLight.position.set(0, 20, 0);
+    this.scene.add(this.hemiLight);
+
+    // 6. Ambient Base Fill
+    this.ambientLight = new THREE.AmbientLight(0xffffff, 0.5);
+    this.scene.add(this.ambientLight);
 
     this.setupInteractions();
   }
@@ -104,11 +171,36 @@ export class SceneManager {
     }
   }
 
+  public setExportResolution(width: number, height: number): void {
+    this.isExporting = true;
+    this.camera.aspect = width / height;
+    this.camera.updateProjectionMatrix();
+    // Use pixel ratio 1 so width and height correspond exactly to the buffer pixel resolution
+    this.renderer.setPixelRatio(1);
+    this.renderer.setSize(width, height, false);
+    this.composer.setPixelRatio(1);
+    this.composer.setSize(width, height);
+    this.cinemaPass.uniforms.uResolution.value.set(width, height);
+    this.bloomPass.resolution.set(width, height);
+  }
+
+  public resetPreviewResolution(width: number, height: number): void {
+    this.isExporting = false;
+    const pixelRatio = Math.min(window.devicePixelRatio || 1, 2);
+    this.renderer.setPixelRatio(pixelRatio);
+    this.composer.setPixelRatio(pixelRatio);
+    this.resize(width, height);
+  }
+
   public resize(width: number, height: number): void {
+    if (this.isExporting) return; // Ignore resize events during video export to maintain resolution
     if (width <= 0 || height <= 0) return;
     this.camera.aspect = width / height;
     this.camera.updateProjectionMatrix();
     this.renderer.setSize(width, height, false);
+    this.composer.setSize(width, height);
+    this.cinemaPass.uniforms.uResolution.value.set(width, height);
+    this.bloomPass.resolution.set(width, height);
   }
 
   public render(
@@ -160,14 +252,87 @@ export class SceneManager {
         motion: motionConfig,
         effects: effectsConfig,
         camera: this.camera,
+        frequencyData: features.spectrum,
+        beatPulse: features.beatPulse,
+        energy: features.energyValue,
+        bass: features.bassValue,
+        mid: features.midValue,
+        treble: features.trebleValue,
+        waveform: features.waveform,
+        currentTime: features.currentTime,
+        isPlaying: features.isPlaying,
       };
       this.activeScene.update(ctx);
     }
 
-    // Tone mapping and exposure modulation
-    this.renderer.toneMappingExposure = 1.0 + effectsConfig.glow * 0.25 + features.beatPulse * 0.15;
+    // Dynamic Three-Point Studio Lighting Rig Update
+    const lighting = sceneConfig.lighting ?? DEFAULT_LIGHTING_CONFIG;
+    if (lighting.enabled) {
+      const master = lighting.masterIntensity ?? 1.4;
+      const pulse = lighting.audioReactive ? (features.beatPulse * 0.45 + features.energyValue * 0.2) : 0;
 
-    this.renderer.render(this.scene, this.camera);
+      this.keyLight.intensity = ((lighting.keyIntensity ?? 2.8) * master) + (pulse * 0.7);
+      this.fillLight.intensity = ((lighting.fillIntensity ?? 1.8) * master) + (pulse * 0.35);
+      this.backRimLight.intensity = ((lighting.rimIntensity ?? 2.5) * master) + (pulse * 0.8);
+      this.rimKickerLight.intensity = (((lighting.rimIntensity ?? 2.5) * 0.6) * master) + (pulse * 0.4);
+      this.hemiLight.intensity = ((lighting.ambientIntensity ?? 0.85) * master) + (pulse * 0.2);
+      this.ambientLight.intensity = (lighting.ambientIntensity ?? 0.85) * 0.5 * master;
+
+      if (lighting.keyColor) this.keyLight.color.set(lighting.keyColor);
+      if (lighting.fillColor) this.fillLight.color.set(lighting.fillColor);
+      if (lighting.rimColor) {
+        this.backRimLight.color.set(lighting.rimColor);
+        this.rimKickerLight.color.set(lighting.rimColor);
+      }
+    } else {
+      // Basic minimal fallback
+      this.keyLight.intensity = 1.0;
+      this.fillLight.intensity = 0.5;
+      this.backRimLight.intensity = 0.6;
+      this.rimKickerLight.intensity = 0.3;
+      this.hemiLight.intensity = 0.4;
+      this.ambientLight.intensity = 0.2;
+    }
+
+    // ==========================================
+    // Real-Time Visual Effects Processing
+    // ==========================================
+
+    // 1. Atmospheric Mist (3D volumetric depth fog in scene)
+    if (effectsConfig.mist > 0.01) {
+      const fogDensity = effectsConfig.mist * 0.038;
+      if (!this.scene.fog || !(this.scene.fog instanceof THREE.FogExp2)) {
+        this.scene.fog = new THREE.FogExp2(0x050608, fogDensity);
+      } else {
+        this.scene.fog.density = fogDensity;
+      }
+    } else {
+      this.scene.fog = null;
+    }
+
+    // 2. Glow / Bloom Radiance
+    const bloomActive = effectsConfig.bloom !== false && effectsConfig.glow > 0.01;
+    this.bloomPass.enabled = bloomActive;
+    if (bloomActive) {
+      const pulse = features.beatPulse * 0.4 * targets.glowIntensity;
+      this.bloomPass.strength = Math.max(0, effectsConfig.glow * (0.85 + pulse));
+      this.bloomPass.radius = 0.42 + Math.min(effectsConfig.glow, 2.5) * 0.12;
+      this.bloomPass.threshold = Math.max(0.06, 0.22 - effectsConfig.glow * 0.06);
+    }
+
+    // 3. Cinematic Pass: Chromatic Aberration, Vignette, Film Grain, Screen Mist
+    this.cinemaPass.uniforms.uChromaticAberration.value = effectsConfig.chromaticAberration;
+    this.cinemaPass.uniforms.uVignette.value = effectsConfig.vignette;
+    this.cinemaPass.uniforms.uFilmGrain.value = effectsConfig.filmGrain;
+    this.cinemaPass.uniforms.uMist.value = effectsConfig.mist;
+    this.cinemaPass.uniforms.uTime.value = elapsedTime;
+    this.cinemaPass.uniforms.uBeatPulse.value = features.beatPulse;
+
+    // Tone mapping and exposure modulation
+    this.renderer.toneMappingExposure = 1.05 + effectsConfig.glow * 0.2 + features.beatPulse * 0.12;
+
+    // Render through full-screen post-processing pipeline
+    this.composer.render(delta);
   }
 
   public getCanvas(): HTMLCanvasElement {
@@ -184,6 +349,7 @@ export class SceneManager {
       this.activeScene.dispose();
       this.activeScene = null;
     }
+    this.composer.dispose();
     this.renderer.dispose();
   }
 }

@@ -1,5 +1,5 @@
 import React, { useRef, useEffect, useState } from 'react';
-import { Play, Pause, Repeat, Bookmark, Plus } from 'lucide-react';
+import { Play, Pause, Repeat, Bookmark, Plus, Mic, MicOff, Upload } from 'lucide-react';
 import { TimelineMarker } from '../types';
 
 interface TimelineProps {
@@ -7,11 +7,14 @@ interface TimelineProps {
   duration: number;
   isPlaying: boolean;
   isLooping: boolean;
+  isMicActive?: boolean;
   waveformData: Float32Array | null;
   markers: TimelineMarker[];
   onTogglePlay: () => void;
   onSeek: (timeSec: number) => void;
   onToggleLoop: () => void;
+  onToggleMic?: () => void;
+  onUploadAudio?: () => void;
   onAddMarker: (timeSec: number) => void;
   onSelectMarker: (timeSec: number) => void;
 }
@@ -21,11 +24,14 @@ export const Timeline: React.FC<TimelineProps> = ({
   duration,
   isPlaying,
   isLooping,
+  isMicActive = false,
   waveformData,
   markers,
   onTogglePlay,
   onSeek,
   onToggleLoop,
+  onToggleMic,
+  onUploadAudio,
   onAddMarker,
   onSelectMarker,
 }) => {
@@ -117,8 +123,8 @@ export const Timeline: React.FC<TimelineProps> = ({
       id="timeline-footer"
       className="h-20 bg-[#0d0f14] border-t border-[#1e232d] px-6 flex items-center gap-6 z-20 select-none"
     >
-      {/* Play/Pause & Loop Controls */}
-      <div className="flex items-center gap-3">
+      {/* Play/Pause, Loop & Live Microphone Voice Controls */}
+      <div className="flex items-center gap-2 sm:gap-3">
         <button
           id="btn-timeline-play-toggle"
           onClick={onTogglePlay}
@@ -138,6 +144,48 @@ export const Timeline: React.FC<TimelineProps> = ({
         >
           <Repeat size={16} />
         </button>
+
+        {/* Live Microphone Voice Input Button */}
+        {onToggleMic && (
+          <button
+            id="btn-timeline-mic-toggle"
+            onClick={onToggleMic}
+            className={`px-3 py-2 rounded-xl border flex items-center gap-1.5 text-xs font-medium transition-all cursor-pointer ${
+              isMicActive
+                ? 'bg-rose-500/20 border-rose-500 text-rose-300 shadow-[0_0_15px_rgba(244,63,94,0.35)] animate-pulse'
+                : 'bg-[#161a22] border-[#232936] text-neutral-400 hover:text-white hover:border-neutral-500'
+            }`}
+            title={isMicActive ? 'Microphone Active (Click to Stop)' : 'Animate Voice with Live Microphone (Click to Start)'}
+          >
+            {isMicActive ? (
+              <>
+                <Mic size={15} className="text-rose-400" />
+                <span className="font-mono text-[11px] font-bold text-rose-300 tracking-wider">
+                  LIVE MIC
+                </span>
+                <span className="w-2 h-2 rounded-full bg-rose-400 animate-ping" />
+              </>
+            ) : (
+              <>
+                <Mic size={15} />
+                <span className="hidden sm:inline text-[11px]">Voice / Mic</span>
+              </>
+            )}
+          </button>
+        )}
+
+        {/* Upload Audio File Button */}
+        {onUploadAudio && (
+          <button
+            id="btn-timeline-upload-audio"
+            onClick={onUploadAudio}
+            className="px-2.5 py-2 rounded-xl border border-[#232936] bg-[#161a22] text-neutral-300 hover:text-white hover:border-sky-500/70 hover:bg-[#1e2430] flex items-center gap-1.5 text-xs font-medium transition-all cursor-pointer shadow-sm active:scale-95"
+            title="Upload custom audio file (MP3, WAV, FLAC, AAC, OGG)"
+          >
+            <Upload size={14} className="text-sky-400" />
+            <span className="hidden lg:inline text-[11px]">Upload Audio</span>
+          </button>
+        )}
       </div>
 
       {/* Time Display */}

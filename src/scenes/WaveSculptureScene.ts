@@ -57,10 +57,10 @@ export class WaveSculptureScene implements IVisualScene {
 
     this.time += ctx.delta;
 
-    const bass = ctx.features.bassValue * ctx.targets.deformation;
-    const mid = ctx.features.midValue;
-    const treble = ctx.features.trebleValue;
-    const beat = ctx.features.beatPulse * ctx.targets.scalePulse;
+    const bass = (ctx.bass ?? ctx.features.bassValue) * ctx.targets.deformation;
+    const mid = (ctx.mid ?? ctx.features.midValue) * ctx.targets.rotation;
+    const treble = (ctx.treble ?? ctx.features.trebleValue) * (1.0 + ctx.targets.glowIntensity * 0.3);
+    const beat = (ctx.beatPulse ?? ctx.features.beatPulse) * ctx.targets.scalePulse;
 
     // Shift history buffer and insert latest energy
     for (let i = this.rings - 1; i > 0; i--) {
@@ -81,7 +81,7 @@ export class WaveSculptureScene implements IVisualScene {
         const theta = (s / this.segments) * Math.PI * 2;
 
         // Base radius modulated by audio history and twist
-        const twist = theta + tNorm * Math.PI * 2 * (1.0 + mid * 0.5);
+        const twist = theta + tNorm * Math.PI * 2 * (1.0 + mid * 0.5 * ctx.targets.rotation);
         const radius = 1.2 + ringHist * 0.8 * Math.cos(twist * 2) + Math.sin(theta * 4 + this.time * 2) * (treble * 0.2);
 
         // Cylinder is along Y in local space before rotation
@@ -100,11 +100,11 @@ export class WaveSculptureScene implements IVisualScene {
     }
     if (this.wireMaterial) {
       this.wireMaterial.color.set(ctx.config.primaryColor);
-      this.wireMaterial.opacity = 0.2 + beat * 0.4 + treble * 0.3;
+      this.wireMaterial.opacity = 0.2 + beat * 0.4 * ctx.targets.scalePulse + treble * 0.3 * ctx.targets.glowIntensity;
     }
 
     // Slow majestic architectural orbit
-    this.group.rotation.y += ctx.delta * 0.2 * ctx.motion.speed;
+    this.group.rotation.y += ctx.delta * 0.2 * ctx.motion.speed * (0.8 + ctx.targets.rotation * 0.4);
     this.group.rotation.x = Math.sin(this.time * 0.15) * 0.15 * ctx.targets.cameraMotion;
   }
 

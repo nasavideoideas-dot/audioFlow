@@ -10,17 +10,27 @@ import {
   Camera,
   Sun,
   Palette,
+  Upload,
+  Music,
+  Mic,
+  FileAudio,
 } from 'lucide-react';
 import {
   AudioSensitivities,
+  DEFAULT_LIGHTING_CONFIG,
   EffectsConfig,
   ExportConfig,
   MotionConfig,
   SceneConfig,
   TextOverlayConfig,
+  ThreePointLightingConfig,
   WorldId,
+  DEFAULT_SHADER_TEMPLATE_CONFIG,
 } from '../types';
 import { VISUAL_WORLDS } from '../scenes/sceneRegistry';
+import { SHADER_TEMPLATES } from '../shaders/shaderTemplates';
+import { getExportDimensions } from '../export/VideoExporter';
+import { DEMO_TRACKS } from '../audio/demoTracks';
 
 type TabKey = 'scene' | 'audio' | 'motion' | 'effects' | 'text' | 'export';
 
@@ -31,6 +41,19 @@ interface SettingsPanelProps {
   effectsConfig: EffectsConfig;
   textConfig: TextOverlayConfig;
   exportConfig: ExportConfig;
+  audioDuration?: number;
+  audioTrackMeta?: {
+    title: string;
+    artist: string;
+    fileName: string;
+    duration: number;
+    demoId: string;
+  };
+  isMicActive?: boolean;
+  onUploadAudio?: () => void;
+  onSelectDemoTrack?: (trackId: string) => void;
+  onToggleMic?: () => void;
+  onOpenShaderLibrary?: () => void;
   onUpdateScene: (updates: Partial<SceneConfig>) => void;
   onUpdateAudio: (updates: Partial<AudioSensitivities>) => void;
   onUpdateMotion: (updates: Partial<MotionConfig>) => void;
@@ -47,6 +70,13 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
   effectsConfig,
   textConfig,
   exportConfig,
+  audioDuration = 32,
+  audioTrackMeta,
+  isMicActive = false,
+  onUploadAudio,
+  onSelectDemoTrack,
+  onToggleMic,
+  onOpenShaderLibrary,
   onUpdateScene,
   onUpdateAudio,
   onUpdateMotion,
@@ -100,31 +130,302 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
         {activeTab === 'scene' && (
           <div className="space-y-4">
             <div>
-              <label className="text-neutral-400 font-medium block mb-1.5 flex items-center gap-1.5">
-                <Layers size={13} className="text-sky-400" />
-                Visual World
-              </label>
-              <div className="grid grid-cols-1 gap-1.5">
-                {VISUAL_WORLDS.map((w) => (
-                  <button
-                    key={w.id}
-                    id={`btn-world-select-${w.id}`}
-                    onClick={() => onUpdateScene({ worldId: w.id })}
-                    className={`p-2 rounded text-left border transition cursor-pointer flex flex-col ${
-                      sceneConfig.worldId === w.id
-                        ? 'bg-[#151c2a] border-sky-500/80 text-white'
-                        : 'bg-[#12151c] border-[#1e232d] text-neutral-400 hover:border-neutral-600'
-                    }`}
-                  >
-                    <div className="flex items-center justify-between">
-                      <span className="font-semibold text-neutral-200">{w.name}</span>
-                      <span className="text-[9px] font-mono text-neutral-500">{w.category}</span>
-                    </div>
-                    <span className="text-[10px] text-neutral-400 mt-0.5">{w.tagline}</span>
-                  </button>
-                ))}
+              <div className="flex items-center justify-between mb-1.5">
+                <label className="text-neutral-400 font-medium flex items-center gap-1.5">
+                  <Layers size={13} className="text-sky-400" />
+                  Visual World
+                </label>
+                <span className="text-[10px] text-neutral-500 font-mono">11 Worlds</span>
+              </div>
+
+              {/* Grouped Visual Worlds */}
+              <div className="space-y-3">
+                {/* Subject Reactive Category */}
+                <div>
+                  <span className="text-[10px] uppercase tracking-wider font-semibold text-sky-400 block mb-1">
+                    ★ Subject Reactive
+                  </span>
+                  {VISUAL_WORLDS.filter((w) => w.category === 'Subject Reactive').map((w) => (
+                    <button
+                      key={w.id}
+                      id={`btn-world-select-${w.id}`}
+                      onClick={() => onUpdateScene({ worldId: w.id })}
+                      className={`w-full p-2.5 rounded text-left border transition cursor-pointer flex flex-col ${
+                        sceneConfig.worldId === w.id
+                          ? 'bg-[#15233b] border-sky-400 text-white shadow-[0_0_15px_rgba(56,189,248,0.15)]'
+                          : 'bg-[#12151c] border-[#1e232d] text-neutral-400 hover:border-neutral-600'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between">
+                        <span className="font-semibold text-sky-200">{w.name}</span>
+                        <span className="text-[9px] font-mono px-1.5 py-0.5 rounded bg-sky-950 text-sky-300 border border-sky-800">
+                          {w.category}
+                        </span>
+                      </div>
+                      <span className="text-[10px] text-neutral-400 mt-0.5">{w.tagline}</span>
+                    </button>
+                  ))}
+                </div>
+
+                {/* Cinematic Worlds */}
+                <div>
+                  <span className="text-[10px] uppercase tracking-wider font-semibold text-neutral-400 block mb-1">
+                    Cinematic Worlds
+                  </span>
+                  <div className="grid grid-cols-1 gap-1.5">
+                    {VISUAL_WORLDS.filter(
+                      (w) =>
+                        w.category === 'Procedural Fluid' ||
+                        w.category === 'Planetary Physics' ||
+                        w.category === 'Cyberpunk Space' ||
+                        w.category === 'Optical Shader' ||
+                        w.category === 'Optical Dispersion'
+                    ).map((w) => (
+                      <button
+                        key={w.id}
+                        id={`btn-world-select-${w.id}`}
+                        onClick={() => onUpdateScene({ worldId: w.id })}
+                        className={`p-2 rounded text-left border transition cursor-pointer flex flex-col ${
+                          sceneConfig.worldId === w.id
+                            ? 'bg-[#151c2a] border-sky-500/80 text-white'
+                            : 'bg-[#12151c] border-[#1e232d] text-neutral-400 hover:border-neutral-600'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between">
+                          <span className="font-semibold text-neutral-200">{w.name}</span>
+                          <span className="text-[9px] font-mono text-neutral-500">{w.category}</span>
+                        </div>
+                        <span className="text-[10px] text-neutral-400 mt-0.5">{w.tagline}</span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Abstract Worlds */}
+                <div>
+                  <span className="text-[10px] uppercase tracking-wider font-semibold text-neutral-400 block mb-1">
+                    Abstract Worlds
+                  </span>
+                  <div className="grid grid-cols-1 gap-1.5">
+                    {VISUAL_WORLDS.filter(
+                      (w) =>
+                        w.category === 'GPU Particles' ||
+                        w.category === 'Audio Surface' ||
+                        w.category === 'Astrophysics Simulation' ||
+                        w.category === 'Modern Studio' ||
+                        w.category === 'Generative Structure'
+                    ).map((w) => (
+                      <button
+                        key={w.id}
+                        id={`btn-world-select-${w.id}`}
+                        onClick={() => onUpdateScene({ worldId: w.id })}
+                        className={`p-2 rounded text-left border transition cursor-pointer flex flex-col ${
+                          sceneConfig.worldId === w.id
+                            ? 'bg-[#151c2a] border-sky-500/80 text-white'
+                            : 'bg-[#12151c] border-[#1e232d] text-neutral-400 hover:border-neutral-600'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between">
+                          <span className="font-semibold text-neutral-200">{w.name}</span>
+                          <span className="text-[9px] font-mono text-neutral-500">{w.category}</span>
+                        </div>
+                        <span className="text-[10px] text-neutral-400 mt-0.5">{w.tagline}</span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Procedural GLSL Shaders */}
+                <div>
+                  <div className="flex items-center justify-between mb-1">
+                    <span className="text-[10px] uppercase tracking-wider font-semibold text-neutral-400 block">
+                      Procedural GLSL Shaders
+                    </span>
+                    {onOpenShaderLibrary && (
+                      <button
+                        type="button"
+                        onClick={onOpenShaderLibrary}
+                        className="text-[10px] text-sky-400 hover:text-sky-300 font-medium flex items-center gap-1 cursor-pointer"
+                      >
+                        <Sparkles size={11} />
+                        <span>Shader Library</span>
+                      </button>
+                    )}
+                  </div>
+                  <div className="grid grid-cols-1 gap-1.5">
+                    {VISUAL_WORLDS.filter((w) => w.category === 'Procedural Shaders').map((w) => (
+                      <button
+                        key={w.id}
+                        id={`btn-world-select-${w.id}`}
+                        onClick={() => onUpdateScene({ worldId: w.id })}
+                        className={`p-2 rounded text-left border transition cursor-pointer flex flex-col ${
+                          sceneConfig.worldId === w.id
+                            ? 'bg-sky-950/30 border-sky-500 text-white shadow-sm'
+                            : 'bg-[#12151c] border-[#1e232d] text-neutral-400 hover:border-neutral-600'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between">
+                          <span className="font-semibold text-neutral-200 flex items-center gap-1.5">
+                            <Sparkles size={12} className="text-sky-400" />
+                            {w.name}
+                          </span>
+                          <span className="text-[9px] font-mono text-sky-400/80 bg-sky-500/10 px-1.5 py-0.5 rounded uppercase">
+                            {sceneConfig.shaderTemplate?.activeTemplate || 'pulse'}
+                          </span>
+                        </div>
+                        <span className="text-[10px] text-neutral-400 mt-0.5">{w.tagline}</span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
               </div>
             </div>
+
+            {/* GLSL Shader Library Controls when active */}
+            {sceneConfig.worldId === 'shader-library' && (
+              <div className="pt-2 border-t border-[#1b2029] space-y-3">
+                <div className="flex items-center justify-between">
+                  <label className="text-neutral-300 font-medium text-xs flex items-center gap-1.5">
+                    <Sparkles size={13} className="text-sky-400" />
+                    <span>Shader Templates</span>
+                  </label>
+                  {onOpenShaderLibrary && (
+                    <button
+                      type="button"
+                      onClick={onOpenShaderLibrary}
+                      className="px-2 py-1 rounded text-[10px] font-medium bg-sky-500/20 text-sky-300 hover:bg-sky-500/30 border border-sky-400/30 transition cursor-pointer"
+                    >
+                      Open Full Library
+                    </button>
+                  )}
+                </div>
+
+                {/* Template quick-toggle pills/cards */}
+                <div className="grid grid-cols-2 gap-1.5">
+                  {SHADER_TEMPLATES.map((tmpl) => {
+                    const isActive =
+                      (sceneConfig.shaderTemplate?.activeTemplate || 'pulse') === tmpl.id;
+                    return (
+                      <button
+                        key={tmpl.id}
+                        type="button"
+                        onClick={() => {
+                          const prev = sceneConfig.shaderTemplate || DEFAULT_SHADER_TEMPLATE_CONFIG;
+                          onUpdateScene({
+                            shaderTemplate: {
+                              ...prev,
+                              activeTemplate: tmpl.id,
+                              speed: tmpl.defaultParams.speed,
+                              intensity: tmpl.defaultParams.intensity,
+                              audioReactivity: tmpl.defaultParams.audioReactivity,
+                              complexity: tmpl.defaultParams.complexity,
+                              wireframe: tmpl.defaultParams.wireframe,
+                              primaryColor: tmpl.defaultParams.primaryColor,
+                              secondaryColor: tmpl.defaultParams.secondaryColor,
+                              accentColor: tmpl.defaultParams.accentColor,
+                            },
+                          });
+                        }}
+                        className={`p-2 rounded text-left border transition cursor-pointer flex flex-col justify-between ${
+                          isActive
+                            ? 'bg-sky-500/20 border-sky-400 text-white shadow-sm'
+                            : 'bg-[#12151c] border-[#1e232d] text-neutral-400 hover:border-neutral-600 hover:text-neutral-200'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between">
+                          <span className="text-xs font-medium">{tmpl.name}</span>
+                          <span
+                            className="w-2.5 h-2.5 rounded-full border border-white/20"
+                            style={{ backgroundColor: tmpl.defaultParams.primaryColor }}
+                          />
+                        </div>
+                        <span className="text-[9px] text-neutral-500 truncate mt-1">
+                          {tmpl.category}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {/* Live Uniform Controls */}
+                <div className="bg-[#12151c] p-3 rounded border border-[#1e232d] space-y-2.5 text-xs">
+                  <div>
+                    <div className="flex justify-between text-neutral-400 mb-1">
+                      <span>Audio Reactivity</span>
+                      <span className="font-mono text-white">
+                        {(sceneConfig.shaderTemplate?.audioReactivity ?? 1.4).toFixed(2)}x
+                      </span>
+                    </div>
+                    <input
+                      type="range"
+                      min={0}
+                      max={3.0}
+                      step={0.05}
+                      value={sceneConfig.shaderTemplate?.audioReactivity ?? 1.4}
+                      onChange={(e) =>
+                        onUpdateScene({
+                          shaderTemplate: {
+                            ...(sceneConfig.shaderTemplate || DEFAULT_SHADER_TEMPLATE_CONFIG),
+                            audioReactivity: Number(e.target.value),
+                          },
+                        })
+                      }
+                      className="w-full accent-sky-400 cursor-pointer"
+                    />
+                  </div>
+
+                  <div>
+                    <div className="flex justify-between text-neutral-400 mb-1">
+                      <span>Shader Speed</span>
+                      <span className="font-mono text-white">
+                        {(sceneConfig.shaderTemplate?.speed ?? 1.0).toFixed(2)}x
+                      </span>
+                    </div>
+                    <input
+                      type="range"
+                      min={0.2}
+                      max={3.0}
+                      step={0.05}
+                      value={sceneConfig.shaderTemplate?.speed ?? 1.0}
+                      onChange={(e) =>
+                        onUpdateScene({
+                          shaderTemplate: {
+                            ...(sceneConfig.shaderTemplate || DEFAULT_SHADER_TEMPLATE_CONFIG),
+                            speed: Number(e.target.value),
+                          },
+                        })
+                      }
+                      className="w-full accent-sky-400 cursor-pointer"
+                    />
+                  </div>
+
+                  <div>
+                    <div className="flex justify-between text-neutral-400 mb-1">
+                      <span>Luminescence Intensity</span>
+                      <span className="font-mono text-white">
+                        {(sceneConfig.shaderTemplate?.intensity ?? 1.3).toFixed(2)}x
+                      </span>
+                    </div>
+                    <input
+                      type="range"
+                      min={0.2}
+                      max={3.0}
+                      step={0.05}
+                      value={sceneConfig.shaderTemplate?.intensity ?? 1.3}
+                      onChange={(e) =>
+                        onUpdateScene({
+                          shaderTemplate: {
+                            ...(sceneConfig.shaderTemplate || DEFAULT_SHADER_TEMPLATE_CONFIG),
+                            intensity: Number(e.target.value),
+                          },
+                        })
+                      }
+                      className="w-full accent-sky-400 cursor-pointer"
+                    />
+                  </div>
+                </div>
+              </div>
+            )}
 
             <div className="pt-2 border-t border-[#1b2029]">
               <label className="text-neutral-400 font-medium block mb-2 flex items-center gap-1.5">
@@ -228,12 +529,391 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
                 </div>
               </div>
             </div>
+
+            {/* Three-Point Studio Lighting Rig */}
+            <div className="pt-2 border-t border-[#1b2029]">
+              <div className="flex items-center justify-between mb-2">
+                <label className="text-neutral-400 font-medium flex items-center gap-1.5">
+                  <Sun size={13} className="text-amber-400" />
+                  Three-Point Studio Lighting
+                </label>
+                <div className="flex items-center gap-1.5">
+                  <span className="text-[10px] text-amber-300/80 font-mono">
+                    {(sceneConfig.lighting?.enabled ?? DEFAULT_LIGHTING_CONFIG.enabled) ? 'Active Rig' : 'Disabled'}
+                  </span>
+                  <input
+                    type="checkbox"
+                    id="checkbox-enable-three-point-light"
+                    checked={sceneConfig.lighting?.enabled ?? DEFAULT_LIGHTING_CONFIG.enabled}
+                    onChange={(e) => {
+                      const cur = sceneConfig.lighting || DEFAULT_LIGHTING_CONFIG;
+                      onUpdateScene({ lighting: { ...cur, enabled: e.target.checked } });
+                    }}
+                    className="accent-amber-400 cursor-pointer"
+                    title="Enable Three-Point Lighting Rig"
+                  />
+                </div>
+              </div>
+
+              <div className="space-y-3 bg-[#12151c] p-3 rounded-lg border border-[#1e232d]">
+                {/* Lighting Presets */}
+                <div>
+                  <span className="text-[10px] text-neutral-400 block mb-1.5 font-medium">Studio Lighting Presets</span>
+                  <div className="grid grid-cols-3 gap-1.5">
+                    {[
+                      { id: 'classic', label: 'Classic 3-Point', key: 2.8, fill: 1.8, rim: 2.5, amb: 0.85, master: 1.4, kc: '#ffffff', fc: '#bfdbfe', rc: '#e0e7ff' },
+                      { id: 'high-key', label: 'High-Key Bright', key: 3.4, fill: 2.4, rim: 2.8, amb: 1.2, master: 1.8, kc: '#ffffff', fc: '#f1f5f9', rc: '#ffffff' },
+                      { id: 'dramatic', label: 'Dramatic Edge', key: 3.8, fill: 0.8, rim: 3.5, amb: 0.45, master: 1.5, kc: '#fff7ed', fc: '#38bdf8', rc: '#f43f5e' },
+                      { id: 'warm-sunset', label: 'Warm Sunset', key: 3.0, fill: 1.6, rim: 2.8, amb: 0.8, master: 1.5, kc: '#fde047', fc: '#c084fc', rc: '#fb923c' },
+                      { id: 'cyber-neon', label: 'Cyber Neon', key: 2.8, fill: 2.2, rim: 3.8, amb: 0.7, master: 1.5, kc: '#38bdf8', fc: '#a855f7', rc: '#f43f5e' },
+                    ].map((p) => {
+                      const isSelected = (sceneConfig.lighting?.preset ?? 'classic') === p.id;
+                      return (
+                        <button
+                          key={p.id}
+                          type="button"
+                          id={`btn-light-preset-${p.id}`}
+                          onClick={() => {
+                            const cur = sceneConfig.lighting || DEFAULT_LIGHTING_CONFIG;
+                            onUpdateScene({
+                              lighting: {
+                                ...cur,
+                                preset: p.id as any,
+                                masterIntensity: p.master,
+                                keyIntensity: p.key,
+                                fillIntensity: p.fill,
+                                rimIntensity: p.rim,
+                                ambientIntensity: p.amb,
+                                keyColor: p.kc,
+                                fillColor: p.fc,
+                                rimColor: p.rc,
+                              },
+                            });
+                          }}
+                          className={`px-2 py-1.5 rounded text-[10px] font-medium border text-center transition cursor-pointer ${
+                            isSelected
+                              ? 'bg-amber-500/20 border-amber-400/80 text-amber-200 shadow-[0_0_10px_rgba(245,158,11,0.2)]'
+                              : 'bg-[#0b0e14] border-[#1e232d] text-neutral-400 hover:border-neutral-600'
+                          }`}
+                        >
+                          {p.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* Master Light Multiplier */}
+                <div>
+                  <div className="flex justify-between text-neutral-300 text-xs mb-1">
+                    <span className="font-semibold text-amber-200">Master Brightness</span>
+                    <span className="font-mono text-amber-300">
+                      {(sceneConfig.lighting?.masterIntensity ?? DEFAULT_LIGHTING_CONFIG.masterIntensity).toFixed(1)}x
+                    </span>
+                  </div>
+                  <input
+                    type="range"
+                    id="slider-light-master"
+                    min={0.5}
+                    max={3.5}
+                    step={0.1}
+                    value={sceneConfig.lighting?.masterIntensity ?? DEFAULT_LIGHTING_CONFIG.masterIntensity}
+                    onChange={(e) => {
+                      const cur = sceneConfig.lighting || DEFAULT_LIGHTING_CONFIG;
+                      onUpdateScene({
+                        lighting: { ...cur, masterIntensity: Number(e.target.value) },
+                      });
+                    }}
+                    className="w-full accent-amber-400 cursor-pointer"
+                  />
+                </div>
+
+                {/* 3 Point Light Channels (Key, Fill, Rim) */}
+                <div className="space-y-2.5 pt-2 border-t border-[#1e232d]">
+                  {/* Key Light Channel */}
+                  <div className="p-2 rounded bg-[#0b0e14] border border-[#1b2029]">
+                    <div className="flex items-center justify-between mb-1">
+                      <div className="flex items-center gap-1.5">
+                        <div className="w-2 h-2 rounded-full bg-amber-400" />
+                        <span className="text-[11px] font-semibold text-white">1. Key Light (Main)</span>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <input
+                          type="color"
+                          id="color-key-light"
+                          value={sceneConfig.lighting?.keyColor ?? DEFAULT_LIGHTING_CONFIG.keyColor}
+                          onChange={(e) => {
+                            const cur = sceneConfig.lighting || DEFAULT_LIGHTING_CONFIG;
+                            onUpdateScene({ lighting: { ...cur, keyColor: e.target.value } });
+                          }}
+                          className="w-5 h-5 rounded border border-[#2c3342] cursor-pointer bg-transparent"
+                          title="Key Light Tint"
+                        />
+                        <span className="font-mono text-[10px] text-amber-300">
+                          {(sceneConfig.lighting?.keyIntensity ?? DEFAULT_LIGHTING_CONFIG.keyIntensity).toFixed(1)}
+                        </span>
+                      </div>
+                    </div>
+                    <input
+                      type="range"
+                      id="slider-key-light"
+                      min={0.5}
+                      max={5.0}
+                      step={0.1}
+                      value={sceneConfig.lighting?.keyIntensity ?? DEFAULT_LIGHTING_CONFIG.keyIntensity}
+                      onChange={(e) => {
+                        const cur = sceneConfig.lighting || DEFAULT_LIGHTING_CONFIG;
+                        onUpdateScene({
+                          lighting: { ...cur, keyIntensity: Number(e.target.value) },
+                        });
+                      }}
+                      className="w-full accent-amber-400 cursor-pointer"
+                    />
+                    <div className="text-[9px] text-neutral-500 flex justify-between mt-0.5">
+                      <span>45° Primary Elevation</span>
+                      <span>Highlights & Form</span>
+                    </div>
+                  </div>
+
+                  {/* Fill Light Channel */}
+                  <div className="p-2 rounded bg-[#0b0e14] border border-[#1b2029]">
+                    <div className="flex items-center justify-between mb-1">
+                      <div className="flex items-center gap-1.5">
+                        <div className="w-2 h-2 rounded-full bg-sky-400" />
+                        <span className="text-[11px] font-semibold text-white">2. Fill Light (Opposite)</span>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <input
+                          type="color"
+                          id="color-fill-light"
+                          value={sceneConfig.lighting?.fillColor ?? DEFAULT_LIGHTING_CONFIG.fillColor}
+                          onChange={(e) => {
+                            const cur = sceneConfig.lighting || DEFAULT_LIGHTING_CONFIG;
+                            onUpdateScene({ lighting: { ...cur, fillColor: e.target.value } });
+                          }}
+                          className="w-5 h-5 rounded border border-[#2c3342] cursor-pointer bg-transparent"
+                          title="Fill Light Tint"
+                        />
+                        <span className="font-mono text-[10px] text-sky-300">
+                          {(sceneConfig.lighting?.fillIntensity ?? DEFAULT_LIGHTING_CONFIG.fillIntensity).toFixed(1)}
+                        </span>
+                      </div>
+                    </div>
+                    <input
+                      type="range"
+                      id="slider-fill-light"
+                      min={0.2}
+                      max={3.5}
+                      step={0.1}
+                      value={sceneConfig.lighting?.fillIntensity ?? DEFAULT_LIGHTING_CONFIG.fillIntensity}
+                      onChange={(e) => {
+                        const cur = sceneConfig.lighting || DEFAULT_LIGHTING_CONFIG;
+                        onUpdateScene({
+                          lighting: { ...cur, fillIntensity: Number(e.target.value) },
+                        });
+                      }}
+                      className="w-full accent-sky-400 cursor-pointer"
+                    />
+                    <div className="text-[9px] text-neutral-500 flex justify-between mt-0.5">
+                      <span>Counter-Angle Fill</span>
+                      <span>Lifts Deep Shadows</span>
+                    </div>
+                  </div>
+
+                  {/* Rim Light Channel */}
+                  <div className="p-2 rounded bg-[#0b0e14] border border-[#1b2029]">
+                    <div className="flex items-center justify-between mb-1">
+                      <div className="flex items-center gap-1.5">
+                        <div className="w-2 h-2 rounded-full bg-indigo-400" />
+                        <span className="text-[11px] font-semibold text-white">3. Back / Rim Light</span>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <input
+                          type="color"
+                          id="color-rim-light"
+                          value={sceneConfig.lighting?.rimColor ?? DEFAULT_LIGHTING_CONFIG.rimColor}
+                          onChange={(e) => {
+                            const cur = sceneConfig.lighting || DEFAULT_LIGHTING_CONFIG;
+                            onUpdateScene({ lighting: { ...cur, rimColor: e.target.value } });
+                          }}
+                          className="w-5 h-5 rounded border border-[#2c3342] cursor-pointer bg-transparent"
+                          title="Rim Light Tint"
+                        />
+                        <span className="font-mono text-[10px] text-indigo-300">
+                          {(sceneConfig.lighting?.rimIntensity ?? DEFAULT_LIGHTING_CONFIG.rimIntensity).toFixed(1)}
+                        </span>
+                      </div>
+                    </div>
+                    <input
+                      type="range"
+                      id="slider-rim-light"
+                      min={0.5}
+                      max={5.0}
+                      step={0.1}
+                      value={sceneConfig.lighting?.rimIntensity ?? DEFAULT_LIGHTING_CONFIG.rimIntensity}
+                      onChange={(e) => {
+                        const cur = sceneConfig.lighting || DEFAULT_LIGHTING_CONFIG;
+                        onUpdateScene({
+                          lighting: { ...cur, rimIntensity: Number(e.target.value) },
+                        });
+                      }}
+                      className="w-full accent-indigo-400 cursor-pointer"
+                    />
+                    <div className="text-[9px] text-neutral-500 flex justify-between mt-0.5">
+                      <span>Rear Kicker / Backlight</span>
+                      <span>Edges & Silhouettes</span>
+                    </div>
+                  </div>
+
+                  {/* Ambient & Environment Fill */}
+                  <div>
+                    <div className="flex justify-between text-neutral-400 mb-1">
+                      <span>Ambient / Hemisphere Fill</span>
+                      <span className="font-mono text-white">
+                        {(sceneConfig.lighting?.ambientIntensity ?? DEFAULT_LIGHTING_CONFIG.ambientIntensity).toFixed(2)}
+                      </span>
+                    </div>
+                    <input
+                      type="range"
+                      id="slider-ambient-fill"
+                      min={0.2}
+                      max={2.0}
+                      step={0.05}
+                      value={sceneConfig.lighting?.ambientIntensity ?? DEFAULT_LIGHTING_CONFIG.ambientIntensity}
+                      onChange={(e) => {
+                        const cur = sceneConfig.lighting || DEFAULT_LIGHTING_CONFIG;
+                        onUpdateScene({
+                          lighting: { ...cur, ambientIntensity: Number(e.target.value) },
+                        });
+                      }}
+                      className="w-full accent-amber-400 cursor-pointer"
+                    />
+                  </div>
+
+                  {/* Audio Reactive Pulse Toggle */}
+                  <div className="flex items-center justify-between pt-1">
+                    <span className="text-[11px] text-neutral-300">Beat-Reactive Pulse</span>
+                    <input
+                      type="checkbox"
+                      id="checkbox-light-beat-pulse"
+                      checked={sceneConfig.lighting?.audioReactive ?? DEFAULT_LIGHTING_CONFIG.audioReactive}
+                      onChange={(e) => {
+                        const cur = sceneConfig.lighting || DEFAULT_LIGHTING_CONFIG;
+                        onUpdateScene({
+                          lighting: { ...cur, audioReactive: e.target.checked },
+                        });
+                      }}
+                      className="accent-amber-400 cursor-pointer"
+                    />
+                  </div>
+                </div>
+              </div>
+            </div>
           </div>
         )}
 
         {/* ================= AUDIO TAB ================= */}
         {activeTab === 'audio' && (
           <div className="space-y-4">
+            {/* Audio Source & Upload Card */}
+            <div className="bg-[#12151c] p-3 rounded-lg border border-[#1e232d] space-y-3">
+              <div className="flex items-center justify-between">
+                <label className="text-xs font-semibold text-white flex items-center gap-1.5">
+                  <Music size={14} className="text-sky-400" />
+                  Audio Source & File
+                </label>
+                <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-sky-950/80 text-sky-300 border border-sky-800/60">
+                  {isMicActive ? 'Microphone' : 'Audio File'}
+                </span>
+              </div>
+
+              {/* Current Active Track Info */}
+              <div className="p-2.5 rounded bg-[#0b0e14] border border-[#1e232d] flex items-center justify-between gap-3">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <div className="w-8 h-8 rounded-lg bg-sky-500/10 border border-sky-500/30 flex items-center justify-center shrink-0">
+                    {isMicActive ? (
+                      <Mic size={16} className="text-rose-400 animate-pulse" />
+                    ) : (
+                      <FileAudio size={16} className="text-sky-400" />
+                    )}
+                  </div>
+                  <div className="min-w-0">
+                    <p className="text-xs font-semibold text-white truncate">
+                      {isMicActive ? 'Live Microphone Input' : audioTrackMeta?.title || 'Loaded Track'}
+                    </p>
+                    <p className="text-[10px] text-neutral-400 truncate">
+                      {isMicActive
+                        ? 'Speech & vocal harmonics'
+                        : `${audioTrackMeta?.artist || 'Unknown'} • ${Math.round(audioDuration)}s`}
+                    </p>
+                  </div>
+                </div>
+
+                {isMicActive && (
+                  <span className="text-[10px] font-bold text-rose-400 animate-pulse px-2 py-0.5 bg-rose-950 border border-rose-800 rounded">
+                    ACTIVE
+                  </span>
+                )}
+              </div>
+
+              {/* Upload Button */}
+              {onUploadAudio && (
+                <button
+                  id="btn-settings-upload-audio"
+                  type="button"
+                  onClick={onUploadAudio}
+                  className="w-full py-2.5 px-3 rounded-lg bg-gradient-to-r from-sky-500/20 to-indigo-500/20 hover:from-sky-500/30 hover:to-indigo-500/30 border border-sky-400/40 text-sky-200 text-xs font-semibold flex items-center justify-center gap-2 transition cursor-pointer shadow-sm active:scale-[0.99]"
+                >
+                  <Upload size={14} className="text-sky-400" />
+                  <span>Upload Audio File (MP3, WAV, FLAC, AAC, OGG)</span>
+                </button>
+              )}
+
+              {/* Built-In Demo Tracks Switching */}
+              <div>
+                <span className="text-[10px] uppercase tracking-wider font-semibold text-neutral-400 block mb-1.5">
+                  Built-In Synthesizer Demos
+                </span>
+                <div className="grid grid-cols-1 gap-1.5">
+                  {DEMO_TRACKS.map((t) => (
+                    <button
+                      key={t.id}
+                      type="button"
+                      onClick={() => onSelectDemoTrack && onSelectDemoTrack(t.id)}
+                      className={`w-full px-2.5 py-1.5 rounded text-left text-xs border transition cursor-pointer flex items-center justify-between ${
+                        !isMicActive && audioTrackMeta?.demoId === t.id
+                          ? 'bg-sky-950/50 border-sky-500 text-sky-200 font-medium'
+                          : 'bg-[#0b0e14] border-[#1e232d] text-neutral-300 hover:border-neutral-600'
+                      }`}
+                    >
+                      <div className="truncate">
+                        <span className="font-medium text-xs">{t.title}</span>
+                        <span className="text-[10px] text-neutral-500 ml-1.5">({t.genre})</span>
+                      </div>
+                      <span className="text-[10px] font-mono text-neutral-400 shrink-0">{t.durationSec}s</span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {/* Live Microphone Switch */}
+              {onToggleMic && (
+                <button
+                  type="button"
+                  onClick={onToggleMic}
+                  className={`w-full py-2 px-3 rounded-lg border text-xs font-medium flex items-center justify-center gap-2 transition cursor-pointer ${
+                    isMicActive
+                      ? 'bg-rose-950/60 border-rose-500 text-rose-300'
+                      : 'bg-[#0b0e14] border-[#1e232d] text-neutral-300 hover:text-white hover:border-neutral-600'
+                  }`}
+                >
+                  <Mic size={14} className={isMicActive ? 'text-rose-400' : 'text-neutral-400'} />
+                  <span>{isMicActive ? 'Stop Live Microphone' : 'Use Live Microphone Voice Input'}</span>
+                </button>
+              )}
+            </div>
+
+            {/* Audio Sensitivities Sliders */}
             <div className="bg-[#12151c] p-3 rounded border border-[#1e232d] space-y-3.5">
               <div>
                 <div className="flex justify-between text-neutral-400 mb-1">
@@ -596,96 +1276,139 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
         )}
 
         {/* ================= EXPORT TAB ================= */}
-        {activeTab === 'export' && (
-          <div className="space-y-4">
-            <div className="bg-[#12151c] p-3 rounded border border-[#1e232d] space-y-3.5">
-              <div>
-                <label className="text-neutral-400 block mb-1.5">Aspect Ratio</label>
-                <div className="grid grid-cols-3 gap-1.5">
-                  {(['16:9', '9:16', '1:1'] as const).map((ar) => (
-                    <button
-                      key={ar}
-                      onClick={() => onUpdateExport({ aspectRatio: ar })}
-                      className={`py-2 rounded border text-center font-medium transition cursor-pointer ${
-                        exportConfig.aspectRatio === ar
-                          ? 'bg-sky-950/60 border-sky-400 text-sky-200'
-                          : 'bg-[#181b24] border-[#252c3b] text-neutral-400 hover:border-neutral-600'
-                      }`}
-                    >
-                      {ar}
-                    </button>
-                  ))}
+        {activeTab === 'export' && (() => {
+          const { width, height } = getExportDimensions(exportConfig.aspectRatio, exportConfig.resolution);
+          return (
+            <div className="space-y-4">
+              {/* Quality & Audio Badges */}
+              <div className="grid grid-cols-2 gap-2 text-[10px]">
+                <div className="p-2 rounded-lg bg-sky-950/40 border border-sky-800/40 text-sky-300 flex items-center gap-1.5">
+                  <div className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
+                  <span>Audio: 320 kbps Stereo</span>
+                </div>
+                <div className="p-2 rounded-lg bg-indigo-950/40 border border-indigo-800/40 text-indigo-300 flex items-center gap-1.5">
+                  <div className="w-1.5 h-1.5 rounded-full bg-sky-400" />
+                  <span>Buffer: {width}×{height} px</span>
                 </div>
               </div>
 
-              <div>
-                <label className="text-neutral-400 block mb-1.5">Render Resolution</label>
-                <div className="grid grid-cols-3 gap-1.5">
-                  {(['1080p', '1440p', '4K'] as const).map((res) => (
-                    <button
-                      key={res}
-                      onClick={() => onUpdateExport({ resolution: res })}
-                      className={`py-2 rounded border text-center font-medium transition cursor-pointer ${
-                        exportConfig.resolution === res
-                          ? 'bg-sky-950/60 border-sky-400 text-sky-200'
-                          : 'bg-[#181b24] border-[#252c3b] text-neutral-400 hover:border-neutral-600'
-                      }`}
-                    >
-                      {res}
-                    </button>
-                  ))}
+              <div className="bg-[#12151c] p-3 rounded-xl border border-[#1e232d] space-y-3.5">
+                <div>
+                  <div className="flex justify-between items-center mb-1.5">
+                    <label className="text-neutral-400">Aspect Ratio</label>
+                    <span className="text-[10px] text-neutral-500 font-mono">
+                      {exportConfig.aspectRatio === '16:9' ? 'Landscape' : exportConfig.aspectRatio === '9:16' ? 'Vertical' : 'Square'}
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-3 gap-1.5">
+                    {(['16:9', '9:16', '1:1'] as const).map((ar) => (
+                      <button
+                        key={ar}
+                        onClick={() => onUpdateExport({ aspectRatio: ar })}
+                        className={`py-2 rounded-lg border text-center font-medium transition cursor-pointer ${
+                          exportConfig.aspectRatio === ar
+                            ? 'bg-sky-950/60 border-sky-400 text-sky-200'
+                            : 'bg-[#181b24] border-[#252c3b] text-neutral-400 hover:border-neutral-600'
+                        }`}
+                      >
+                        {ar}
+                      </button>
+                    ))}
+                  </div>
                 </div>
-              </div>
 
-              <div>
-                <label className="text-neutral-400 block mb-1.5">Frame Rate (FPS)</label>
-                <div className="grid grid-cols-3 gap-1.5">
-                  {([24, 30, 60] as const).map((fps) => (
-                    <button
-                      key={fps}
-                      onClick={() => onUpdateExport({ fps })}
-                      className={`py-2 rounded border text-center font-medium transition cursor-pointer ${
-                        exportConfig.fps === fps
-                          ? 'bg-sky-950/60 border-sky-400 text-sky-200'
-                          : 'bg-[#181b24] border-[#252c3b] text-neutral-400 hover:border-neutral-600'
-                      }`}
-                    >
-                      {fps} FPS
-                    </button>
-                  ))}
+                <div>
+                  <div className="flex justify-between items-center mb-1.5">
+                    <label className="text-neutral-400">Render Resolution</label>
+                    <span className="text-sky-400 font-mono text-[10px] font-semibold">
+                      {width} × {height}
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-3 gap-1.5">
+                    {(['1080p', '1440p', '4K'] as const).map((res) => (
+                      <button
+                        key={res}
+                        onClick={() => onUpdateExport({ resolution: res })}
+                        className={`py-2 rounded-lg border text-center font-medium transition cursor-pointer ${
+                          exportConfig.resolution === res
+                            ? 'bg-sky-950/60 border-sky-400 text-sky-200'
+                            : 'bg-[#181b24] border-[#252c3b] text-neutral-400 hover:border-neutral-600'
+                        }`}
+                      >
+                        {res}
+                      </button>
+                    ))}
+                  </div>
                 </div>
-              </div>
 
-              <div>
-                <label className="text-neutral-400 block mb-1.5">Container Format</label>
-                <div className="grid grid-cols-2 gap-1.5">
-                  {(['webm', 'mp4'] as const).map((fmt) => (
-                    <button
-                      key={fmt}
-                      onClick={() => onUpdateExport({ format: fmt })}
-                      className={`py-2 rounded border text-center font-medium uppercase transition cursor-pointer ${
-                        exportConfig.format === fmt
-                          ? 'bg-sky-950/60 border-sky-400 text-sky-200'
-                          : 'bg-[#181b24] border-[#252c3b] text-neutral-400 hover:border-neutral-600'
-                      }`}
-                    >
-                      {fmt}
-                    </button>
-                  ))}
+                <div>
+                  <label className="text-neutral-400 block mb-1.5">Frame Rate (FPS)</label>
+                  <div className="grid grid-cols-3 gap-1.5">
+                    {([24, 30, 60] as const).map((fps) => (
+                      <button
+                        key={fps}
+                        onClick={() => onUpdateExport({ fps })}
+                        className={`py-2 rounded-lg border text-center font-medium transition cursor-pointer ${
+                          exportConfig.fps === fps
+                            ? 'bg-sky-950/60 border-sky-400 text-sky-200'
+                            : 'bg-[#181b24] border-[#252c3b] text-neutral-400 hover:border-neutral-600'
+                        }`}
+                      >
+                        {fps} FPS
+                      </button>
+                    ))}
+                  </div>
                 </div>
-              </div>
 
-              <button
-                id="btn-settings-start-export"
-                onClick={onTriggerExport}
-                className="w-full py-2.5 rounded bg-gradient-to-r from-sky-500 to-indigo-600 text-white font-semibold text-xs shadow hover:opacity-95 active:scale-95 transition cursor-pointer flex items-center justify-center gap-2 mt-2"
-              >
-                <Download size={14} />
-                <span>Configure & Render Video</span>
-              </button>
+                <div>
+                  <label className="text-neutral-400 block mb-1.5">Container Format</label>
+                  <div className="grid grid-cols-2 gap-1.5">
+                    {(['webm', 'mp4'] as const).map((fmt) => (
+                      <button
+                        key={fmt}
+                        onClick={() => onUpdateExport({ format: fmt })}
+                        className={`py-2 rounded-lg border text-center font-medium uppercase transition cursor-pointer ${
+                          exportConfig.format === fmt
+                            ? 'bg-sky-950/60 border-sky-400 text-sky-200'
+                            : 'bg-[#181b24] border-[#252c3b] text-neutral-400 hover:border-neutral-600'
+                        }`}
+                      >
+                        {fmt}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div>
+                  <div className="flex justify-between items-center mb-1">
+                    <label className="text-neutral-400">Duration</label>
+                    <span className="font-mono text-white text-[11px]">
+                      {exportConfig.durationSec || Math.round(audioDuration)}s
+                    </span>
+                  </div>
+                  <input
+                    type="range"
+                    min={5}
+                    max={Math.max(15, Math.round(audioDuration || 60))}
+                    step={1}
+                    value={exportConfig.durationSec || Math.round(audioDuration)}
+                    onChange={(e) => onUpdateExport({ durationSec: Number(e.target.value) })}
+                    className="w-full accent-sky-400 cursor-pointer"
+                  />
+                </div>
+
+                <button
+                  id="btn-settings-start-export"
+                  onClick={onTriggerExport}
+                  className="w-full py-3 rounded-xl bg-gradient-to-r from-sky-500 to-indigo-600 text-white font-semibold text-xs shadow-md hover:opacity-95 active:scale-95 transition cursor-pointer flex items-center justify-center gap-2 mt-2"
+                >
+                  <Download size={14} />
+                  <span>Configure & Render Video</span>
+                </button>
+              </div>
             </div>
-          </div>
-        )}
+          );
+        })()}
       </div>
     </aside>
   );

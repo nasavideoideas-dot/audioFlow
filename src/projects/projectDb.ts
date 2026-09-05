@@ -1,4 +1,4 @@
-import { Project } from '../types';
+import { Project, DEFAULT_LIGHTING_CONFIG, DEFAULT_SHADER_TEMPLATE_CONFIG } from '../types';
 import { DEFAULT_MAPPINGS } from '../mappings/MappingEngine';
 import { PRESETS } from '../presets/presetsData';
 
@@ -31,6 +31,8 @@ export function createDefaultProject(name = 'Untitled Project'): Project {
       roughness: 0.25,
       transmission: 0.6,
       ior: 1.5,
+      lighting: { ...DEFAULT_LIGHTING_CONFIG },
+      shaderTemplate: { ...DEFAULT_SHADER_TEMPLATE_CONFIG },
     },
     audioSensitivities: {
       bassSensitivity: 1.1,

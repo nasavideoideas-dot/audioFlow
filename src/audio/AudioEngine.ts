@@ -11,6 +11,14 @@ export class AudioEngine {
   private audioBuffer: AudioBuffer | null = null;
   private analyzer: AudioAnalyzer | null = null;
   private offlineResult: OfflineAnalysisResult | null = null;
+  private exportDestination: MediaStreamAudioDestinationNode | null = null;
+  private exportGainNode: GainNode | null = null;
+
+  // Live Microphone / Voice Input
+  private micStream: MediaStream | null = null;
+  private micSourceNode: MediaStreamAudioSourceNode | null = null;
+  private isMicActive = false;
+  private micStartTime = 0;
 
   private isPlaying = false;
   private startTime = 0;
@@ -38,6 +46,17 @@ export class AudioEngine {
       this.gainNode.connect(this.ctx.destination);
       this.analyserNode.connect(this.gainNode);
       this.analyzer = new AudioAnalyzer(this.analyserNode);
+
+      // Dedicated export audio tap (independent 1.0 volume, routes directly into recorder media stream)
+      try {
+        this.exportGainNode = this.ctx.createGain();
+        this.exportGainNode.gain.value = 1.0;
+        this.exportDestination = this.ctx.createMediaStreamDestination();
+        this.analyserNode.connect(this.exportGainNode);
+        this.exportGainNode.connect(this.exportDestination);
+      } catch (e) {
+        console.warn('MediaStreamDestination not supported in this AudioContext environment', e);
+      }
     }
     if (this.ctx.state === 'suspended') {
       this.ctx.resume();
@@ -48,6 +67,7 @@ export class AudioEngine {
   public async loadDemoTrack(trackId: string): Promise<void> {
     const ctx = this.ensureContext();
     this.stop();
+    this.stopMic();
     this.currentDemoId = trackId;
 
     const { buffer, info } = await generateDemoAudioBuffer(ctx, trackId);
@@ -65,6 +85,8 @@ export class AudioEngine {
   public async loadFile(file: File): Promise<void> {
     const ctx = this.ensureContext();
     this.stop();
+    this.stopMic();
+    this.currentDemoId = '';
 
     const arrayBuffer = await file.arrayBuffer();
     // decodeAudioData
@@ -176,7 +198,75 @@ export class AudioEngine {
     }
   }
 
+  public async startMic(): Promise<boolean> {
+    const ctx = this.ensureContext();
+    this.stop(); // Stop any audio track playback
+
+    try {
+      if (this.micStream) {
+        this.stopMic();
+      }
+      const stream = await navigator.mediaDevices.getUserMedia({
+        audio: {
+          echoCancellation: false,
+          noiseSuppression: false,
+          autoGainControl: false,
+        },
+      });
+      this.micStream = stream;
+      this.micSourceNode = ctx.createMediaStreamSource(stream);
+
+      // Connect to analyser for real-time visualization and export tap
+      this.micSourceNode.connect(this.analyserNode!);
+
+      this.isMicActive = true;
+      this.micStartTime = performance.now() / 1000;
+      this.trackTitle = 'Live Voice / Mic';
+      this.trackArtist = "Frank's Voice Animator";
+      this.notify();
+      return true;
+    } catch (err) {
+      console.error('Failed to access microphone', err);
+      this.isMicActive = false;
+      this.notify();
+      return false;
+    }
+  }
+
+  public stopMic(): void {
+    if (this.micSourceNode) {
+      try {
+        this.micSourceNode.disconnect();
+      } catch {
+        // ignore
+      }
+      this.micSourceNode = null;
+    }
+    if (this.micStream) {
+      this.micStream.getTracks().forEach((track) => track.stop());
+      this.micStream = null;
+    }
+    this.isMicActive = false;
+    this.notify();
+  }
+
+  public toggleMic(): Promise<boolean> {
+    if (this.isMicActive) {
+      this.stopMic();
+      return Promise.resolve(false);
+    } else {
+      return this.startMic();
+    }
+  }
+
+  public getIsMicActive(): boolean {
+    return this.isMicActive;
+  }
+
   public getCurrentTime(): number {
+    if (this.isMicActive) {
+      return (performance.now() / 1000) - this.micStartTime;
+    }
     if (!this.audioBuffer) return 0;
     const duration = this.audioBuffer.duration;
     if (!duration) return 0;
@@ -189,11 +279,14 @@ export class AudioEngine {
   }
 
   public getDuration(): number {
+    if (this.isMicActive) {
+      return Math.max(30, Math.ceil(this.getCurrentTime() + 15));
+    }
     return this.audioBuffer ? this.audioBuffer.duration : 0;
   }
 
   public getIsPlaying(): boolean {
-    return this.isPlaying;
+    return this.isPlaying || this.isMicActive;
   }
 
   public getLoop(): boolean {
@@ -229,14 +322,24 @@ export class AudioEngine {
   }
 
   /**
+   * Returns a MediaStream with the live audio track for video recorder export
+   */
+  public getExportAudioStream(): MediaStream | null {
+    this.ensureContext();
+    return this.exportDestination?.stream || null;
+  }
+
+  /**
    * Called every animation frame in the visualizer loop
    */
   public getFeatures(sensitivities?: AudioSensitivities): AudioFeatures {
     const curTime = this.getCurrentTime();
     const duration = this.getDuration();
 
+    const isActive = this.isPlaying || this.isMicActive;
+
     if (this.analyzer) {
-      return this.analyzer.analyze(curTime, duration, this.isPlaying, sensitivities);
+      return this.analyzer.analyze(curTime, duration, isActive, sensitivities);
     }
 
     // Fallback offline or blank
@@ -258,7 +361,7 @@ export class AudioEngine {
       waveform: new Float32Array(512),
       currentTime: curTime,
       duration,
-      isPlaying: this.isPlaying,
+      isPlaying: isActive,
     };
   }
 

@@ -118,20 +118,21 @@ export class BlackHoleScene implements IVisualScene {
 
     this.time += ctx.delta;
 
-    const bass = ctx.features.bassValue * ctx.targets.deformation;
-    const mid = ctx.features.midValue * ctx.targets.particleSpeed;
-    const treble = ctx.features.trebleValue;
-    const beat = ctx.features.beatPulse * ctx.targets.scalePulse;
+    const bass = (ctx.bass ?? ctx.features.bassValue) * ctx.targets.deformation;
+    const mid = (ctx.mid ?? ctx.features.midValue) * ctx.targets.particleSpeed;
+    const treble = (ctx.treble ?? ctx.features.trebleValue) * (1.0 + ctx.targets.glowIntensity * 0.3);
+    const beat = (ctx.beatPulse ?? ctx.features.beatPulse) * ctx.targets.scalePulse;
 
     // Photon ring uniforms
     this.photonMat.uniforms.uTime.value = this.time;
-    this.photonMat.uniforms.uIntensity.value = 1.8 + beat * 3.2 + bass * 1.5 + ctx.effects.glow;
+    this.photonMat.uniforms.uIntensity.value =
+      1.8 + beat * 3.5 * ctx.targets.scalePulse + bass * 1.8 * ctx.targets.deformation + ctx.effects.glow * ctx.targets.glowIntensity;
     this.photonMat.uniforms.uColor.value.set(ctx.config.accentColor);
 
     // Accretion disk particles rotation & audio warping
     const positions = this.particleGeo.attributes.position.array as Float32Array;
-    const speedMult = (1.0 + mid * 2.0) * ctx.motion.speed;
-    const gravPull = bass * 0.15;
+    const speedMult = (1.0 + mid * 2.2 * ctx.targets.particleSpeed) * ctx.motion.speed;
+    const gravPull = bass * 0.2 * ctx.targets.deformation;
 
     for (let i = 0; i < this.particleCount; i++) {
       this.pAngles[i] += this.pSpeeds[i] * speedMult * ctx.delta;
@@ -140,7 +141,7 @@ export class BlackHoleScene implements IVisualScene {
 
       const x = Math.cos(angle) * r;
       const z = Math.sin(angle) * r;
-      const y = this.pHeights[i] + Math.sin(angle * 4.0 + this.time * 3.0) * (treble * 0.1);
+      const y = this.pHeights[i] + Math.sin(angle * 4.0 + this.time * 3.0) * (treble * 0.12);
 
       positions[i * 3] = x;
       positions[i * 3 + 1] = y;
@@ -148,9 +149,9 @@ export class BlackHoleScene implements IVisualScene {
     }
     this.particleGeo.attributes.position.needsUpdate = true;
 
-    // Relativistic camera orbit
-    this.group.rotation.y += ctx.delta * 0.1;
-    this.group.rotation.z = Math.sin(this.time * 0.2) * 0.08 * ctx.targets.cameraMotion;
+    // Relativistic camera orbit & audio rotation
+    this.group.rotation.y += ctx.delta * 0.1 * (1.0 + ctx.targets.rotation * 0.5);
+    this.group.rotation.z = Math.sin(this.time * 0.2) * 0.12 * ctx.targets.cameraMotion;
   }
 
   public getCameraHint() {

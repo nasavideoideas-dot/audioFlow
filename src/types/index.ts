@@ -8,7 +8,8 @@ export type WorldId =
   | 'black-hole'
   | 'minimal'
   | 'chromatic'
-  | 'audio-dna';
+  | 'audio-dna'
+  | 'shader-library';
 
 export type AudioSignal = 'bass' | 'mid' | 'treble' | 'energy' | 'beat' | 'onset';
 
@@ -51,6 +52,70 @@ export interface AudioFeatures {
   isPlaying: boolean;
 }
 
+export interface ThreePointLightingConfig {
+  enabled: boolean;
+  preset: 'classic' | 'high-key' | 'dramatic' | 'warm-sunset' | 'cyber-neon';
+  masterIntensity: number;     // 0.5 .. 4.0 (multiplier)
+  keyIntensity: number;        // 0.5 .. 5.0 (key light brightness)
+  fillIntensity: number;       // 0.2 .. 3.5 (fill light brightness)
+  rimIntensity: number;        // 0.5 .. 5.0 (back/rim light brightness)
+  ambientIntensity: number;    // 0.2 .. 2.0 (ambient / hemisphere brightness)
+  keyColor: string;            // e.g. '#ffffff'
+  fillColor: string;           // e.g. '#bfdbfe'
+  rimColor: string;            // e.g. '#e0e7ff'
+  audioReactive: boolean;      // beat pulse on lights
+}
+
+export const DEFAULT_LIGHTING_CONFIG: ThreePointLightingConfig = {
+  enabled: true,
+  preset: 'classic',
+  masterIntensity: 1.4,
+  keyIntensity: 2.8,
+  fillIntensity: 1.8,
+  rimIntensity: 2.5,
+  ambientIntensity: 0.85,
+  keyColor: '#ffffff',
+  fillColor: '#bfdbfe',
+  rimColor: '#e0e7ff',
+  audioReactive: true,
+};
+
+export type ShaderTemplateId =
+  | 'pulse'
+  | 'flow'
+  | 'geometric'
+  | 'cyber-grid'
+  | 'neon-plasma'
+  | 'quantum-vortex';
+
+export interface ShaderTemplateConfig {
+  activeTemplate: ShaderTemplateId;
+  speed: number;           // 0.2 .. 3.0
+  intensity: number;       // 0.2 .. 3.0
+  audioReactivity: number; // 0.0 .. 3.0
+  complexity: number;      // 1.0 .. 5.0
+  wireframe: boolean;
+  audioBandFocus?: 'all' | 'bass' | 'mid' | 'treble' | 'beat';
+  primaryColor?: string;
+  secondaryColor?: string;
+  accentColor?: string;
+  customGlslVertex?: string;
+  customGlslFragment?: string;
+}
+
+export const DEFAULT_SHADER_TEMPLATE_CONFIG: ShaderTemplateConfig = {
+  activeTemplate: 'pulse',
+  speed: 1.0,
+  intensity: 1.3,
+  audioReactivity: 1.4,
+  complexity: 3.0,
+  wireframe: false,
+  audioBandFocus: 'all',
+  primaryColor: '#0284c7',
+  secondaryColor: '#6366f1',
+  accentColor: '#f43f5e',
+};
+
 export interface SceneConfig {
   worldId: WorldId;
   cameraFov: number;
@@ -64,6 +129,8 @@ export interface SceneConfig {
   roughness: number;
   transmission: number;
   ior: number;
+  lighting?: ThreePointLightingConfig;
+  shaderTemplate?: ShaderTemplateConfig;
 }
 
 export interface AudioSensitivities {
@@ -149,3 +216,5 @@ export interface Project {
   mappings: MappingRule[];
   markers: TimelineMarker[];
 }
+
+export * from './scenes';

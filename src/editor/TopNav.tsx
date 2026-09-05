@@ -10,26 +10,36 @@ import {
   Sparkles,
   Layers,
   ChevronDown,
+  Upload,
+  Music,
+  Mic,
 } from 'lucide-react';
 import { WorldId } from '../types';
 import { VISUAL_WORLDS } from '../scenes/sceneRegistry';
 import { PRESETS } from '../presets/presetsData';
+import { DEMO_TRACKS } from '../audio/demoTracks';
 
 interface TopNavProps {
   projectName: string;
   activeWorldId: WorldId;
   activePresetId: string;
+  audioTrackTitle?: string;
+  isMicActive?: boolean;
   canUndo: boolean;
   canRedo: boolean;
   isFullscreen: boolean;
   onUpdateProjectName: (name: string) => void;
   onSelectWorld: (worldId: WorldId) => void;
   onSelectPreset: (presetId: string) => void;
+  onUploadAudio?: () => void;
+  onSelectDemoTrack?: (trackId: string) => void;
+  onToggleMic?: () => void;
   onUndo: () => void;
   onRedo: () => void;
   onOpenProjects: () => void;
   onNewProject: () => void;
   onOpenMapping: () => void;
+  onOpenShaderLibrary?: () => void;
   onOpenExport: () => void;
   onToggleFullscreen: () => void;
   onToggleSettings: () => void;
@@ -40,17 +50,23 @@ export const TopNav: React.FC<TopNavProps> = ({
   projectName,
   activeWorldId,
   activePresetId,
+  audioTrackTitle = 'Neon Odyssey',
+  isMicActive = false,
   canUndo,
   canRedo,
   isFullscreen,
   onUpdateProjectName,
   onSelectWorld,
   onSelectPreset,
+  onUploadAudio,
+  onSelectDemoTrack,
+  onToggleMic,
   onUndo,
   onRedo,
   onOpenProjects,
   onNewProject,
   onOpenMapping,
+  onOpenShaderLibrary,
   onOpenExport,
   onToggleFullscreen,
   onToggleSettings,
@@ -60,6 +76,7 @@ export const TopNav: React.FC<TopNavProps> = ({
   const [nameVal, setNameVal] = useState(projectName);
   const [showWorldDropdown, setShowWorldDropdown] = useState(false);
   const [showPresetDropdown, setShowPresetDropdown] = useState(false);
+  const [showAudioDropdown, setShowAudioDropdown] = useState(false);
 
   const activeWorld = VISUAL_WORLDS.find((w) => w.id === activeWorldId) || VISUAL_WORLDS[0];
   const activePreset = PRESETS.find((p) => p.id === activePresetId) || PRESETS[0];
@@ -240,10 +257,120 @@ export const TopNav: React.FC<TopNavProps> = ({
             </div>
           )}
         </div>
+
+        {/* Audio Source Dropdown */}
+        <div className="relative">
+          <button
+            id="btn-dropdown-audio-source"
+            onClick={() => {
+              setShowAudioDropdown(!showAudioDropdown);
+              setShowWorldDropdown(false);
+              setShowPresetDropdown(false);
+            }}
+            className="flex items-center gap-2 px-2.5 py-1.5 rounded bg-[#13161f] border border-[#212735] text-xs text-neutral-200 hover:border-neutral-500 transition-colors cursor-pointer max-w-[170px]"
+            title="Switch Audio Track or Source"
+          >
+            {isMicActive ? (
+              <Mic size={13} className="text-rose-400 animate-pulse" />
+            ) : (
+              <Music size={13} className="text-sky-400" />
+            )}
+            <span className="truncate font-medium">
+              {isMicActive ? 'Live Mic' : audioTrackTitle}
+            </span>
+            <ChevronDown size={12} className="text-neutral-500 shrink-0" />
+          </button>
+
+          {showAudioDropdown && (
+            <div
+              className="absolute top-full mt-1.5 left-0 w-64 bg-[#11141c] border border-[#262c3b] rounded-lg shadow-2xl py-1.5 z-50 overflow-hidden"
+              onMouseLeave={() => setShowAudioDropdown(false)}
+            >
+              <div className="px-3 py-1 text-[10px] uppercase font-mono tracking-wider text-neutral-500 border-b border-[#1c2230] mb-1">
+                Audio Source
+              </div>
+
+              {/* Upload custom file option */}
+              {onUploadAudio && (
+                <button
+                  id="btn-nav-dropdown-upload-audio"
+                  onClick={() => {
+                    setShowAudioDropdown(false);
+                    onUploadAudio();
+                  }}
+                  className="w-full px-3 py-2 text-left text-xs flex items-center gap-2 text-sky-300 hover:bg-[#1c2230] transition-colors cursor-pointer font-medium bg-sky-950/20"
+                >
+                  <Upload size={14} className="text-sky-400 shrink-0" />
+                  <div className="flex flex-col">
+                    <span>Upload Audio File...</span>
+                    <span className="text-[10px] text-sky-400/60 font-normal">MP3, WAV, FLAC, AAC, OGG</span>
+                  </div>
+                </button>
+              )}
+
+              {/* Live Mic toggle */}
+              {onToggleMic && (
+                <button
+                  id="btn-nav-dropdown-toggle-mic"
+                  onClick={() => {
+                    setShowAudioDropdown(false);
+                    onToggleMic();
+                  }}
+                  className={`w-full px-3 py-2 text-left text-xs flex items-center gap-2 hover:bg-[#1c2230] transition-colors cursor-pointer ${
+                    isMicActive ? 'bg-rose-950/40 text-rose-300 font-semibold' : 'text-neutral-300'
+                  }`}
+                >
+                  <Mic size={14} className={isMicActive ? 'text-rose-400' : 'text-neutral-400'} />
+                  <div className="flex flex-col">
+                    <span>{isMicActive ? 'Disable Live Mic' : 'Live Microphone (Voice Input)'}</span>
+                    <span className="text-[10px] text-neutral-500">Real-time voice animation</span>
+                  </div>
+                </button>
+              )}
+
+              <div className="px-3 py-1 text-[10px] uppercase font-mono tracking-wider text-neutral-500 border-t border-b border-[#1c2230] my-1">
+                Built-In Demos
+              </div>
+
+              {DEMO_TRACKS.map((t) => (
+                <button
+                  key={t.id}
+                  onClick={() => {
+                    if (onSelectDemoTrack) onSelectDemoTrack(t.id);
+                    setShowAudioDropdown(false);
+                  }}
+                  className={`w-full px-3 py-1.5 text-left text-xs flex items-center justify-between hover:bg-[#1c2230] transition-colors cursor-pointer ${
+                    !isMicActive && audioTrackTitle === t.title
+                      ? 'bg-sky-950/40 text-sky-300 font-medium'
+                      : 'text-neutral-300'
+                  }`}
+                >
+                  <div className="flex flex-col">
+                    <span>{t.title}</span>
+                    <span className="text-[10px] text-neutral-500">{t.genre} • {t.bpm} BPM</span>
+                  </div>
+                  <span className="text-[10px] font-mono text-neutral-400">{t.durationSec}s</span>
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
       </div>
 
-      {/* Right Actions: Mapping, Projects, Fullscreen, Export, Settings */}
+      {/* Right Actions: Upload, Mapping, Projects, Fullscreen, Export, Settings */}
       <div className="flex items-center gap-2">
+        {/* Prominent Direct Upload Button */}
+        {onUploadAudio && (
+          <button
+            id="btn-nav-upload-audio"
+            onClick={onUploadAudio}
+            className="flex items-center gap-1.5 px-3 py-1.5 rounded bg-sky-500/10 border border-sky-400/40 text-xs font-semibold text-sky-300 hover:bg-sky-500/20 hover:border-sky-400 transition-colors cursor-pointer shadow-sm active:scale-95"
+            title="Upload custom audio file (MP3, WAV, FLAC, AAC, OGG)"
+          >
+            <Upload size={13} className="text-sky-400" />
+            <span className="hidden sm:inline">Upload Audio</span>
+          </button>
+        )}
         <button
           id="btn-nav-audio-mapping"
           onClick={onOpenMapping}
@@ -253,6 +380,22 @@ export const TopNav: React.FC<TopNavProps> = ({
           <Sliders size={13} className="text-emerald-400" />
           <span className="hidden lg:inline">Audio Mapping</span>
         </button>
+
+        {onOpenShaderLibrary && (
+          <button
+            id="btn-nav-shader-library"
+            onClick={onOpenShaderLibrary}
+            className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded text-xs transition-colors cursor-pointer ${
+              activeWorldId === 'shader-library'
+                ? 'bg-sky-500/20 border border-sky-400/50 text-sky-300 font-semibold shadow-sm'
+                : 'bg-[#13161f] border border-[#212735] text-neutral-300 hover:text-white hover:border-neutral-500'
+            }`}
+            title="Browse & Toggle GLSL Shader Visual Templates"
+          >
+            <Sparkles size={13} className={activeWorldId === 'shader-library' ? 'text-sky-400 animate-pulse' : 'text-sky-400'} />
+            <span className="hidden md:inline">Shader Library</span>
+          </button>
+        )}
 
         <button
           id="btn-nav-projects"

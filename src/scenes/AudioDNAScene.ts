@@ -54,10 +54,10 @@ export class AudioDNAScene implements IVisualScene {
 
     this.time += ctx.delta;
 
-    const bass = ctx.features.bassValue * ctx.targets.deformation;
-    const mid = ctx.features.midValue;
-    const treble = ctx.features.trebleValue;
-    const beat = ctx.features.beatPulse * ctx.targets.scalePulse;
+    const bass = (ctx.bass ?? ctx.features.bassValue) * ctx.targets.deformation;
+    const mid = (ctx.mid ?? ctx.features.midValue) * ctx.targets.rotation;
+    const treble = (ctx.treble ?? ctx.features.trebleValue) * (1.0 + ctx.targets.glowIntensity * 0.3);
+    const beat = (ctx.beatPulse ?? ctx.features.beatPulse) * ctx.targets.scalePulse;
 
     // Progress through song transforms the DNA structure
     const songProgress = ctx.features.duration > 0 ? ctx.features.currentTime / ctx.features.duration : 0.5;
@@ -66,8 +66,8 @@ export class AudioDNAScene implements IVisualScene {
     const pos2 = this.strand2Geo.attributes.position.array as Float32Array;
     const rPos = this.rungGeo.attributes.position.array as Float32Array;
 
-    const twistFactor = 2.5 + songProgress * 3.0 + mid * 1.5;
-    const currentRadius = this.radius * (1.0 + bass * 0.45 + beat * 0.3);
+    const twistFactor = 2.5 + songProgress * 3.0 + mid * 1.5 * ctx.targets.rotation;
+    const currentRadius = this.radius * (1.0 + bass * 0.45 * ctx.targets.deformation + beat * 0.35 * ctx.targets.scalePulse);
 
     for (let i = 0; i < this.rungCount; i++) {
       const t = (i / (this.rungCount - 1)) - 0.5; // -0.5 to 0.5
@@ -105,7 +105,7 @@ export class AudioDNAScene implements IVisualScene {
     this.rungGeo.attributes.position.needsUpdate = true;
 
     // Slow majestic rotation
-    this.group.rotation.y += ctx.delta * 0.25;
+    this.group.rotation.y += ctx.delta * 0.25 * (0.8 + ctx.targets.rotation * 0.4);
     this.group.rotation.x = 0.2 + Math.sin(this.time * 0.2) * 0.1 * ctx.targets.cameraMotion;
   }
 

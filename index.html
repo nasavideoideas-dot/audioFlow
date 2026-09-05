@@ -1,6 +1,48 @@
 <!doctype html>
 <html lang="en">
   <head>
+    <script>
+      /**
+       * Compatibility Guard: Ensures window.fetch has a defined setter across sandboxed
+       * iframes and browser environments where Window.prototype.fetch is getter-only,
+       * preventing "Cannot set property fetch of #<Window> which has only a getter" errors.
+       */
+      (function() {
+        try {
+          var _rawFetch = window.fetch;
+          var _boundFetch = _rawFetch ? function() {
+            return _rawFetch.apply(window, arguments);
+          } : undefined;
+          var _currentFetch = _boundFetch;
+
+          Object.defineProperty(window, 'fetch', {
+            get: function() {
+              return _currentFetch;
+            },
+            set: function(val) {
+              _currentFetch = val;
+            },
+            configurable: true,
+            enumerable: true
+          });
+
+          if (typeof Window !== 'undefined' && Window.prototype) {
+            try {
+              Object.defineProperty(Window.prototype, 'fetch', {
+                get: function() {
+                  return _currentFetch;
+                },
+                set: function(val) {
+                  _currentFetch = val;
+                },
+                configurable: true,
+                enumerable: true
+              });
+            } catch (e) {}
+          }
+        } catch (e) {}
+      })();
+    </script>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>AUDIOFLOW - Cinematic Audio-Reactive Motion Design Tool</title>

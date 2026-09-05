@@ -45,17 +45,17 @@ export class NeonTunnelScene implements IVisualScene {
   }
 
   public update(ctx: SceneRenderContext) {
-    const bass = ctx.features.bassValue * ctx.targets.deformation;
-    const mid = ctx.features.midValue * ctx.targets.rotation;
-    const treble = ctx.features.trebleValue;
-    const beat = ctx.features.beatPulse * ctx.targets.scalePulse;
+    const bass = (ctx.bass ?? ctx.features.bassValue) * ctx.targets.deformation;
+    const mid = (ctx.mid ?? ctx.features.midValue) * ctx.targets.rotation;
+    const treble = (ctx.treble ?? ctx.features.trebleValue) * (1.0 + ctx.targets.glowIntensity * 0.3);
+    const beat = (ctx.beatPulse ?? ctx.features.beatPulse) * ctx.targets.scalePulse;
 
     // Speed up tunnel movement with audio energy
-    const effectiveSpeed = (this.zSpeed + mid * 10 + beat * 18) * ctx.motion.speed;
+    const effectiveSpeed = (this.zSpeed + mid * 10 + beat * 18) * ctx.motion.speed * (0.8 + ctx.targets.particleSpeed * 0.4);
     this.currentZ += effectiveSpeed * ctx.delta;
 
     // Mid controls spiral rotation
-    this.rotationAngle += (0.4 + mid * 1.5) * ctx.delta;
+    this.rotationAngle += (0.4 + mid * 1.5 * ctx.targets.rotation) * ctx.delta;
 
     const primaryColor = new THREE.Color(ctx.config.primaryColor);
     const accentColor = new THREE.Color(ctx.config.accentColor);
@@ -74,7 +74,7 @@ export class NeonTunnelScene implements IVisualScene {
 
       // Bass controls depth deformation: rings expand in sinusoidal waves
       const depthWave = Math.sin(zPos * 0.25 - this.currentZ * 0.1) * bass * 1.2;
-      const ringScale = 1.0 + depthWave + (dist < 4 ? beat * 0.35 : 0);
+      const ringScale = 1.0 + depthWave + (dist < 4 ? beat * 0.38 * ctx.targets.scalePulse : 0);
       ring.scale.set(ringScale, ringScale, 1.0);
 
       // Twist rotation per ring
@@ -83,12 +83,12 @@ export class NeonTunnelScene implements IVisualScene {
       // Color lerp along depth and audio
       const mat = ring.material as THREE.LineBasicMaterial;
       mat.color.copy(primaryColor).lerp(accentColor, (Math.sin(zPos * 0.15 + this.currentZ * 0.05) + 1) * 0.5);
-      mat.opacity = fade * (0.4 + treble * 0.5 + beat * 0.3);
+      mat.opacity = fade * (0.4 + treble * 0.5 * ctx.targets.glowIntensity + beat * 0.4 * ctx.targets.scalePulse);
     }
 
     // Camera impulse on beat
     ctx.camera.position.z = 1.0 - beat * 0.6 * ctx.targets.cameraMotion;
-    ctx.camera.rotation.z = Math.sin(this.rotationAngle * 0.5) * 0.08;
+    ctx.camera.rotation.z = Math.sin(this.rotationAngle * 0.5) * 0.08 * (1.0 + ctx.targets.cameraMotion * 0.5);
   }
 
   public getCameraHint() {

@@ -97,17 +97,17 @@ export class OrbitalScene implements IVisualScene {
     this.time += ctx.delta;
 
     // Audio reactivity
-    const bass = ctx.features.bassValue * ctx.targets.deformation;
-    const mid = ctx.features.midValue * ctx.targets.particleSpeed;
-    const treble = ctx.features.trebleValue;
-    const beat = ctx.features.beatPulse * ctx.targets.scalePulse;
+    const bass = (ctx.bass ?? ctx.features.bassValue) * ctx.targets.deformation;
+    const mid = (ctx.mid ?? ctx.features.midValue) * ctx.targets.rotation;
+    const treble = (ctx.treble ?? ctx.features.trebleValue) * (1.0 + ctx.targets.glowIntensity * 0.3);
+    const beat = (ctx.beatPulse ?? ctx.features.beatPulse) * ctx.targets.scalePulse;
 
     // Core pulsing
-    const coreScale = 1.0 + beat * 0.35 + bass * 0.2;
+    const coreScale = 1.0 + beat * 0.38 * ctx.targets.scalePulse + bass * 0.22 * ctx.targets.deformation;
     this.coreMesh.scale.set(coreScale, coreScale, coreScale);
     if (this.coreWire) {
       this.coreWire.scale.set(coreScale * 1.08, coreScale * 1.08, coreScale * 1.08);
-      this.coreWire.rotation.y += ctx.delta * 0.5 * (1 + mid);
+      this.coreWire.rotation.y += ctx.delta * 0.5 * (1 + mid * ctx.targets.rotation);
       this.coreWire.rotation.x += ctx.delta * 0.3;
     }
 
@@ -115,13 +115,14 @@ export class OrbitalScene implements IVisualScene {
     if (this.coreMaterial) {
       this.coreMaterial.color.set(ctx.config.secondaryColor);
       this.coreMaterial.emissive.set(ctx.config.primaryColor);
-      this.coreMaterial.emissiveIntensity = 0.3 + beat * 0.8 + ctx.effects.glow * 0.5;
+      this.coreMaterial.emissiveIntensity =
+        0.3 + beat * 0.9 * ctx.targets.scalePulse + ctx.effects.glow * ctx.targets.glowIntensity * 0.8;
     }
 
     // Update particles
     const positions = this.particleGeometry.attributes.position.array as Float32Array;
-    const speedMult = (ctx.motion.speed * 0.9 + mid * 1.5);
-    const radiusExpand = 1.0 + bass * 0.5 + beat * 0.4;
+    const speedMult = (ctx.motion.speed * 0.9 + (ctx.targets.particleSpeed * 0.8 + mid * 0.6));
+    const radiusExpand = 1.0 + bass * 0.55 * ctx.targets.deformation + beat * 0.4 * ctx.targets.scalePulse;
     const turbulence = treble * 0.75 * ctx.motion.intensity;
 
     for (let i = 0; i < this.particleCount; i++) {

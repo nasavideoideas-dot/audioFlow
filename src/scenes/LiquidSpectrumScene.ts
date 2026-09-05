@@ -154,14 +154,20 @@ export class LiquidSpectrumScene implements IVisualScene {
   public update(ctx: SceneRenderContext) {
     if (!this.material || !this.mesh) return;
 
-    this.time += ctx.delta * (ctx.motion.speed * 0.9 + ctx.targets.particleSpeed * 0.3);
+    this.time += ctx.delta * (ctx.motion.speed * 0.9 + ctx.targets.particleSpeed * 0.4);
+
+    const bass = (ctx.bass ?? ctx.features.bassValue) * ctx.targets.deformation;
+    const mid = (ctx.mid ?? ctx.features.midValue) * (0.8 + ctx.targets.rotation * 0.4);
+    const treble = (ctx.treble ?? ctx.features.trebleValue) * (0.8 + ctx.targets.particleSpeed * 0.4);
+    const beat = (ctx.beatPulse ?? ctx.features.beatPulse) * ctx.targets.scalePulse;
 
     this.material.uniforms.uTime.value = this.time;
-    this.material.uniforms.uBass.value = ctx.features.bassValue * ctx.targets.deformation;
-    this.material.uniforms.uMid.value = ctx.features.midValue;
-    this.material.uniforms.uTreble.value = ctx.features.trebleValue;
-    this.material.uniforms.uBeat.value = ctx.features.beatPulse * ctx.targets.scalePulse;
-    this.material.uniforms.uDistortion.value = ctx.motion.distortion * ctx.motion.intensity;
+    this.material.uniforms.uBass.value = bass;
+    this.material.uniforms.uMid.value = mid;
+    this.material.uniforms.uTreble.value = treble;
+    this.material.uniforms.uBeat.value = beat;
+    this.material.uniforms.uDistortion.value =
+      ctx.motion.distortion * ctx.motion.intensity * (0.8 + ctx.targets.deformation * 0.4);
     this.material.uniforms.uGlow.value = ctx.effects.glow * ctx.targets.glowIntensity;
 
     this.material.uniforms.uPrimaryColor.value.set(ctx.config.primaryColor);
@@ -170,8 +176,8 @@ export class LiquidSpectrumScene implements IVisualScene {
 
     this.material.wireframe = ctx.config.wireframe;
 
-    // Gentle camera-reactive tilt
-    this.mesh.rotation.z = Math.sin(this.time * 0.2) * 0.08 * ctx.targets.cameraMotion;
+    // Gentle audio and camera reactive tilt
+    this.mesh.rotation.z = Math.sin(this.time * 0.2) * 0.12 * ctx.targets.rotation + (ctx.targets.cameraMotion * 0.04);
   }
 
   public getCameraHint() {
