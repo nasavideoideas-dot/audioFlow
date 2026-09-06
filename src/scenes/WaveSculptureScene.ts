@@ -55,7 +55,12 @@ export class WaveSculptureScene implements IVisualScene {
   public update(ctx: SceneRenderContext) {
     if (!this.geometry || !this.mesh) return;
 
-    this.time += ctx.delta;
+    const motionSpeed = ctx.motion.speed ?? 1.0;
+    const motionDistortion = ctx.motion.distortion ?? 1.0;
+    const motionIntensity = ctx.motion.intensity ?? 1.0;
+    const cameraMovement = (ctx.motion.cameraMovement ?? 1.0) * motionIntensity;
+
+    this.time += ctx.delta * motionSpeed;
 
     const bass = (ctx.bass ?? ctx.features.bassValue) * ctx.targets.deformation;
     const mid = (ctx.mid ?? ctx.features.midValue) * ctx.targets.rotation;
@@ -66,7 +71,7 @@ export class WaveSculptureScene implements IVisualScene {
     for (let i = this.rings - 1; i > 0; i--) {
       this.historyBuffer[i] = this.historyBuffer[i - 1];
     }
-    this.historyBuffer[0] = bass * 1.5 + beat * 0.8;
+    this.historyBuffer[0] = (bass * 1.5 + beat * 0.8) * motionIntensity;
 
     // Displace cylinder vertices based on audio history and spatial angles
     const pos = this.geometry.attributes.position.array as Float32Array;
@@ -82,7 +87,7 @@ export class WaveSculptureScene implements IVisualScene {
 
         // Base radius modulated by audio history and twist
         const twist = theta + tNorm * Math.PI * 2 * (1.0 + mid * 0.5 * ctx.targets.rotation);
-        const radius = 1.2 + ringHist * 0.8 * Math.cos(twist * 2) + Math.sin(theta * 4 + this.time * 2) * (treble * 0.2);
+        const radius = 1.2 + ringHist * 0.8 * Math.cos(twist * 2) * motionDistortion + Math.sin(theta * 4 + this.time * 2) * (treble * 0.2 * motionDistortion);
 
         // Cylinder is along Y in local space before rotation
         pos[vertexIndex] = Math.cos(theta) * radius;
@@ -95,17 +100,21 @@ export class WaveSculptureScene implements IVisualScene {
 
     // Material updates
     if (this.material) {
-      this.material.color.set(ctx.config.secondaryColor);
+      this.material.color.set(ctx.config.primaryColor);
       this.material.roughness = ctx.config.roughness;
+      this.material.wireframe = !!ctx.config.wireframe;
+      this.material.emissive.set(ctx.config.accentColor);
+      this.material.emissiveIntensity = 0.12 + beat * 0.5 * ctx.targets.scalePulse * motionIntensity + ctx.effects.glow * ctx.targets.glowIntensity * 0.25;
     }
     if (this.wireMaterial) {
-      this.wireMaterial.color.set(ctx.config.primaryColor);
-      this.wireMaterial.opacity = 0.2 + beat * 0.4 * ctx.targets.scalePulse + treble * 0.3 * ctx.targets.glowIntensity;
+      this.wireMaterial.color.set(ctx.config.secondaryColor);
+      this.wireMaterial.opacity = 0.35 + beat * 0.45 * ctx.targets.scalePulse * motionIntensity + treble * 0.3 * ctx.targets.glowIntensity;
     }
 
     // Slow majestic architectural orbit
-    this.group.rotation.y += ctx.delta * 0.2 * ctx.motion.speed * (0.8 + ctx.targets.rotation * 0.4);
-    this.group.rotation.x = Math.sin(this.time * 0.15) * 0.15 * ctx.targets.cameraMotion;
+    this.group.rotation.y += ctx.delta * 0.2 * motionSpeed * (0.8 + ctx.targets.rotation * 0.4);
+    this.group.rotation.x = Math.sin(this.time * 0.15) * 0.15 * ctx.targets.cameraMotion * cameraMovement;
+    this.group.position.z = (ctx.motion.depth - 1.0) * 1.5;
   }
 
   public getCameraHint() {

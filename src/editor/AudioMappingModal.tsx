@@ -1,7 +1,19 @@
-import React, { useState } from 'react';
-import { X, Plus, Trash2, Sliders, ArrowRight, RotateCcw } from 'lucide-react';
+import React, { useState, useEffect } from 'react';
+import {
+  X,
+  Plus,
+  Trash2,
+  Sliders,
+  ArrowRight,
+  RotateCcw,
+  Play,
+  Pause,
+  Maximize2,
+  PanelRightClose,
+} from 'lucide-react';
 import { AudioSignal, MappingRule, MappingTarget } from '../types';
 import { DEFAULT_MAPPINGS } from '../mappings/MappingEngine';
+import { audioEngine } from '../audio/AudioEngine';
 
 interface AudioMappingModalProps {
   isOpen: boolean;
@@ -37,6 +49,15 @@ export const AudioMappingModal: React.FC<AudioMappingModalProps> = ({
   onUpdateMappings,
 }) => {
   const [showAdvanced, setShowAdvanced] = useState(false);
+  const [viewMode, setViewMode] = useState<'docked' | 'centered'>('docked');
+  const [isPlaying, setIsPlaying] = useState(() => audioEngine.getIsPlaying());
+
+  useEffect(() => {
+    const unsub = audioEngine.subscribe(() => {
+      setIsPlaying(audioEngine.getIsPlaying());
+    });
+    return unsub;
+  }, []);
 
   if (!isOpen) return null;
 
@@ -72,37 +93,98 @@ export const AudioMappingModal: React.FC<AudioMappingModalProps> = ({
   return (
     <div
       id="modal-audio-mapping"
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-4 select-none"
+      className={
+        viewMode === 'docked'
+          ? 'fixed inset-0 z-40 pointer-events-none'
+          : 'fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6 bg-black/80 backdrop-blur-md select-none transition-all duration-200'
+      }
     >
-      <div className="bg-[#0f1218] border border-[#232936] rounded-xl w-full max-w-2xl max-h-[85vh] flex flex-col shadow-2xl">
+      <div
+        className={
+          viewMode === 'docked'
+            ? 'fixed right-3 sm:right-6 top-14 bottom-14 z-50 w-[480px] lg:w-[500px] max-w-[calc(100vw-1.5rem)] flex flex-col rounded-2xl border border-white/15 bg-[#0c0f16] shadow-2xl overflow-hidden font-sans pointer-events-auto select-none'
+            : 'bg-[#0c0f16] border border-white/15 rounded-2xl w-full max-w-2xl max-h-[85vh] flex flex-col shadow-2xl'
+        }
+      >
         {/* Modal Header */}
-        <div className="px-6 py-4 border-b border-[#1f2533] flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            <Sliders size={18} className="text-sky-400" />
-            <h2 className="text-sm font-semibold tracking-wide text-white uppercase font-display">
-              Audio Routing & Motion Matrix
-            </h2>
+        <div className="px-5 py-3.5 border-b border-white/10 flex items-center justify-between bg-[#10141e]/90">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="p-2 rounded-xl bg-sky-500/10 border border-sky-400/20 text-sky-400 shrink-0">
+              <Sliders className="w-4 h-4" />
+            </div>
+            <div className="min-w-0">
+              <div className="flex items-center gap-2">
+                <h2 className="text-sm sm:text-base font-semibold text-white tracking-wide truncate">
+                  Audio Routing Matrix
+                </h2>
+                <span className="px-2 py-0.5 text-[10px] font-medium rounded-full bg-emerald-500/15 border border-emerald-400/30 text-emerald-300 flex items-center gap-1 shrink-0">
+                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
+                  Live
+                </span>
+              </div>
+              <p className="text-[11px] text-neutral-400 truncate">
+                Connect audio frequencies to 3D deformation & physics
+              </p>
+            </div>
           </div>
-          <div className="flex items-center gap-3">
+
+          <div className="flex items-center gap-2 shrink-0">
+            {/* Audio Playback toggle */}
             <button
+              type="button"
+              onClick={() => audioEngine.togglePlay()}
+              className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium transition cursor-pointer border ${
+                isPlaying
+                  ? 'bg-rose-500/15 border-rose-400/30 text-rose-300 hover:bg-rose-500/25'
+                  : 'bg-emerald-500/15 border-emerald-400/30 text-emerald-300 hover:bg-emerald-500/25'
+              }`}
+              aria-label={isPlaying ? 'Pause music' : 'Play music'}
+            >
+              {isPlaying ? <Pause className="w-3.5 h-3.5 fill-current" /> : <Play className="w-3.5 h-3.5 fill-current" />}
+              <span className="text-xs">{isPlaying ? 'Pause' : 'Play'}</span>
+            </button>
+
+            {/* Dock / Center Toggle */}
+            <button
+              type="button"
+              onClick={() => setViewMode(viewMode === 'docked' ? 'centered' : 'docked')}
+              className="p-1.5 rounded-lg text-neutral-400 hover:text-white bg-white/5 hover:bg-white/10 border border-white/10 transition cursor-pointer"
+              aria-label={viewMode === 'docked' ? 'Center Window' : 'Dock to Right Side'}
+            >
+              {viewMode === 'docked' ? <Maximize2 className="w-4 h-4" /> : <PanelRightClose className="w-4 h-4" />}
+            </button>
+
+            {/* Simple / Advanced Toggle */}
+            <button
+              type="button"
               onClick={() => setShowAdvanced(!showAdvanced)}
-              className="text-xs text-neutral-400 hover:text-white px-2 py-1 rounded bg-[#161a23] border border-[#262c3c] cursor-pointer"
+              className="text-xs text-neutral-300 hover:text-white px-2.5 py-1.5 rounded-lg bg-white/5 hover:bg-white/10 border border-white/10 cursor-pointer"
             >
-              {showAdvanced ? 'Simple View' : 'Advanced Mode'}
+              {showAdvanced ? 'Simple' : 'Advanced'}
             </button>
+
+            {/* Reset Defaults */}
             <button
+              type="button"
               onClick={handleResetDefaults}
-              className="text-xs text-neutral-400 hover:text-white flex items-center gap-1 cursor-pointer"
-              title="Reset to default routing rules"
+              className="p-1.5 rounded-lg text-neutral-400 hover:text-white hover:bg-white/10 border border-white/10 transition cursor-pointer"
+              aria-label="Reset to default routing rules"
             >
-              <RotateCcw size={12} />
-              Reset
+              <RotateCcw className="w-3.5 h-3.5" />
             </button>
+
+            {/* Close Button */}
             <button
-              onClick={onClose}
-              className="p-1 rounded text-neutral-400 hover:text-white cursor-pointer"
+              type="button"
+              onClick={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                onClose();
+              }}
+              className="p-1.5 rounded-lg text-neutral-400 hover:text-white hover:bg-white/10 transition cursor-pointer"
+              aria-label="Close modal"
             >
-              <X size={18} />
+              <X className="w-4 h-4" />
             </button>
           </div>
         </div>

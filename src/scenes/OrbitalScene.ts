@@ -111,12 +111,52 @@ export class OrbitalScene implements IVisualScene {
       this.coreWire.rotation.x += ctx.delta * 0.3;
     }
 
-    // Update material colors
+    // Update material colors & lighting response
+    const lighting = ctx.config.lighting;
+    const isLit = lighting?.enabled ?? true;
+
     if (this.coreMaterial) {
-      this.coreMaterial.color.set(ctx.config.secondaryColor);
-      this.coreMaterial.emissive.set(ctx.config.primaryColor);
-      this.coreMaterial.emissiveIntensity =
-        0.3 + beat * 0.9 * ctx.targets.scalePulse + ctx.effects.glow * ctx.targets.glowIntensity * 0.8;
+      this.coreMaterial.color.set(ctx.config.primaryColor);
+      this.coreMaterial.roughness = Math.max(0.05, ctx.config.roughness);
+      this.coreMaterial.wireframe = !!ctx.config.wireframe;
+      this.coreMaterial.metalness = 0.75;
+
+      if (isLit) {
+        // Emissive accent allows key and rim directional specular highlights to pop
+        this.coreMaterial.emissive.set(ctx.config.accentColor);
+        this.coreMaterial.emissiveIntensity =
+          0.12 + beat * 0.45 * ctx.targets.scalePulse + ctx.effects.glow * ctx.targets.glowIntensity * 0.25;
+      } else {
+        // When unlit/dark mode, core drops into deep silhouette
+        this.coreMaterial.emissive.set(ctx.config.accentColor);
+        this.coreMaterial.emissiveIntensity = 0.08;
+      }
+    }
+
+    // Outer wireframe uses secondaryColor (blended with key light tint if lit)
+    if (this.coreWire && this.coreWire.material) {
+      const wireMat = this.coreWire.material as THREE.MeshBasicMaterial;
+      const secColor = new THREE.Color(ctx.config.secondaryColor);
+      if (isLit && lighting?.keyColor) {
+        wireMat.color.copy(secColor).lerp(new THREE.Color(lighting.keyColor), 0.3);
+        wireMat.opacity = Math.min(0.85, 0.35 + (lighting.masterIntensity ?? 1.4) * 0.12);
+      } else {
+        wireMat.color.copy(secColor);
+        wireMat.opacity = isLit ? 0.35 : 0.15;
+      }
+    }
+
+    // Particle cloud dynamically catches primary & accent colors
+    if (this.particleMaterial) {
+      const primaryCol = new THREE.Color(ctx.config.primaryColor);
+      const accentCol = new THREE.Color(ctx.config.accentColor);
+      if (beat > 0.3) {
+        this.particleMaterial.color.copy(primaryCol).lerp(accentCol, beat * 0.5);
+      } else if (isLit && lighting?.keyColor) {
+        this.particleMaterial.color.copy(primaryCol).lerp(new THREE.Color(lighting.keyColor), 0.35);
+      } else {
+        this.particleMaterial.color.copy(primaryCol);
+      }
     }
 
     // Update particles

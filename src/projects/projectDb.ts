@@ -1,6 +1,21 @@
 import { Project, DEFAULT_LIGHTING_CONFIG, DEFAULT_SHADER_TEMPLATE_CONFIG } from '../types';
 import { DEFAULT_MAPPINGS } from '../mappings/MappingEngine';
 import { PRESETS } from '../presets/presetsData';
+import { sanitizeShaderGlsl } from '../shaders/shaderTemplates';
+
+function sanitizeProjectShaders(project: Project): Project {
+  if (project?.sceneConfig?.shaderTemplate?.customGlslVertex) {
+    project.sceneConfig.shaderTemplate.customGlslVertex = sanitizeShaderGlsl(
+      project.sceneConfig.shaderTemplate.customGlslVertex
+    );
+  }
+  if (project?.sceneConfig?.shaderTemplate?.customGlslFragment) {
+    project.sceneConfig.shaderTemplate.customGlslFragment = sanitizeShaderGlsl(
+      project.sceneConfig.shaderTemplate.customGlslFragment
+    );
+  }
+  return project;
+}
 
 const DB_NAME = 'audioflow_db';
 const DB_VERSION = 1;
@@ -118,7 +133,7 @@ class ProjectDatabase {
           const list = (req.result as Project[]) || [];
           // Sort most recent first
           list.sort((a, b) => b.updatedAt - a.updatedAt);
-          resolve(list);
+          resolve(list.map(sanitizeProjectShaders));
         };
         req.onerror = () => reject(req.error);
       });
@@ -134,7 +149,7 @@ class ProjectDatabase {
         const tx = db.transaction(STORE_PROJECTS, 'readonly');
         const store = tx.objectStore(STORE_PROJECTS);
         const req = store.get(id);
-        req.onsuccess = () => resolve(req.result || null);
+        req.onsuccess = () => resolve(req.result ? sanitizeProjectShaders(req.result) : null);
         req.onerror = () => reject(req.error);
       });
     } catch {
@@ -143,6 +158,7 @@ class ProjectDatabase {
   }
 
   public async saveProject(project: Project): Promise<void> {
+    sanitizeProjectShaders(project);
     project.updatedAt = Date.now();
     try {
       const db = await this.getDB();

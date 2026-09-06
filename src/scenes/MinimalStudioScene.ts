@@ -68,13 +68,26 @@ export class MinimalStudioScene implements IVisualScene {
     // Gentle float on Y
     this.heroMesh.position.y = 0.4 + Math.sin(this.time * 0.6) * 0.08 + bass * 0.2 * ctx.targets.deformation;
 
-    // Color and roughness
+    // Color, material, and wireframe
     this.material.color.set(ctx.config.primaryColor);
     this.material.roughness = ctx.config.roughness;
+    this.material.wireframe = !!ctx.config.wireframe;
+    this.material.emissive.set(ctx.config.accentColor);
+    this.material.emissiveIntensity = 0.08 + beat * 0.45 * ctx.targets.scalePulse + ctx.effects.glow * ctx.targets.glowIntensity * 0.2;
+
+    if (this.pedastal && this.pedastal.material) {
+      (this.pedastal.material as THREE.MeshStandardMaterial).color.set(ctx.config.secondaryColor);
+    }
 
     if (this.studioLight) {
+      this.studioLight.color.set(ctx.config.primaryColor);
       this.studioLight.intensity =
         12 + bass * 14 * ctx.targets.deformation + beat * 12 * ctx.targets.scalePulse + ctx.effects.glow * ctx.targets.glowIntensity * 6;
+    }
+
+    if (this.rimLight) {
+      this.rimLight.color.set(ctx.config.accentColor);
+      this.rimLight.intensity = 10 + beat * 15 * ctx.targets.scalePulse;
     }
   }
 

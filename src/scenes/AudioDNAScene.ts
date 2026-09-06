@@ -104,6 +104,19 @@ export class AudioDNAScene implements IVisualScene {
     this.strand2Geo.attributes.position.needsUpdate = true;
     this.rungGeo.attributes.position.needsUpdate = true;
 
+    // Update material colors from configuration
+    if (this.strand1 && this.strand1.material) {
+      (this.strand1.material as THREE.LineBasicMaterial).color.set(ctx.config.primaryColor);
+    }
+    if (this.strand2 && this.strand2.material) {
+      (this.strand2.material as THREE.LineBasicMaterial).color.set(ctx.config.secondaryColor);
+    }
+    if (this.rungs && this.rungs.material) {
+      const rungMat = this.rungs.material as THREE.LineBasicMaterial;
+      rungMat.color.set(ctx.config.accentColor);
+      rungMat.opacity = Math.min(1.0, 0.5 + beat * 0.45 * ctx.targets.scalePulse + treble * 0.2 * ctx.targets.glowIntensity);
+    }
+
     // Slow majestic rotation
     this.group.rotation.y += ctx.delta * 0.25 * (0.8 + ctx.targets.rotation * 0.4);
     this.group.rotation.x = 0.2 + Math.sin(this.time * 0.2) * 0.1 * ctx.targets.cameraMotion;

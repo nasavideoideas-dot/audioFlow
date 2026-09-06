@@ -49,25 +49,39 @@ export class ChromaticFieldScene implements IVisualScene {
     const treble = (ctx.treble ?? ctx.features.trebleValue) * (1.0 + ctx.targets.glowIntensity * 0.3);
     const beat = (ctx.beatPulse ?? ctx.features.beatPulse) * ctx.targets.scalePulse;
 
-    // Controlled color evolution around the color wheel
-    const hue = (this.time * 0.08 + treble * 0.2 + ctx.targets.colorShift * 0.3) % 1.0;
-    this.material.color.setHSL(hue, 0.85, 0.55);
-    this.cageMaterial.color.setHSL((hue + 0.35) % 1.0, 0.9, 0.65);
+    // Material and colors
+    this.material.color.set(ctx.config.primaryColor);
+    this.material.attenuationColor.set(ctx.config.primaryColor);
+    this.material.roughness = Math.max(0.02, ctx.config.roughness);
+    this.material.wireframe = !!ctx.config.wireframe;
+    this.material.transmission = ctx.config.transmission || 0.65;
+    this.material.emissive.set(ctx.config.secondaryColor);
+    this.material.emissiveIntensity = 0.2 + beat * 0.5 * ctx.targets.scalePulse + ctx.effects.glow * ctx.targets.glowIntensity * 0.25;
 
-    // Audio-driven scale & rotation
-    const scale = 1.0 + bass * 0.35 * ctx.targets.deformation + beat * 0.28 * ctx.targets.scalePulse;
+    this.cageMaterial.color.set(ctx.config.accentColor);
+    this.cageMaterial.opacity = 0.35 + beat * 0.5 * ctx.targets.scalePulse + treble * 0.3 * ctx.targets.glowIntensity;
+
+    // Audio-driven scale & rotation incorporating motion config
+    const motionDistortion = ctx.motion.distortion ?? 1.0;
+    const motionIntensity = ctx.motion.intensity ?? 1.0;
+    const motionSpeed = ctx.motion.speed ?? 1.0;
+    const motionDepth = ctx.motion.depth ?? 1.0;
+
+    const scale = (1.0 + (bass * 0.35 * ctx.targets.deformation + beat * 0.28 * ctx.targets.scalePulse) * motionIntensity * motionDistortion);
     this.mainMesh.scale.set(scale, scale, scale);
 
-    const cageScale = 1.15 + mid * 0.35 * ctx.targets.rotation;
+    const cageScale = (1.15 + mid * 0.35 * ctx.targets.rotation * motionIntensity);
     this.outerCage.scale.set(cageScale, cageScale, cageScale);
 
-    this.mainMesh.rotation.x += ctx.delta * 0.5 * ctx.motion.speed * (0.8 + ctx.targets.rotation * 0.4);
-    this.mainMesh.rotation.y += ctx.delta * 0.7 * ctx.motion.speed * (0.8 + ctx.targets.rotation * 0.4);
+    this.mainMesh.rotation.x += ctx.delta * 0.5 * motionSpeed * (0.8 + ctx.targets.rotation * 0.4);
+    this.mainMesh.rotation.y += ctx.delta * 0.7 * motionSpeed * (0.8 + ctx.targets.rotation * 0.4);
 
-    this.outerCage.rotation.x -= ctx.delta * 0.4 * (0.8 + ctx.targets.particleSpeed * 0.4);
-    this.outerCage.rotation.z += ctx.delta * 0.5 * (0.8 + ctx.targets.particleSpeed * 0.4);
+    this.outerCage.rotation.x -= ctx.delta * 0.4 * motionSpeed * (0.8 + ctx.targets.particleSpeed * 0.4);
+    this.outerCage.rotation.z += ctx.delta * 0.5 * motionSpeed * (0.8 + ctx.targets.particleSpeed * 0.4);
 
-    this.cageMaterial.opacity = 0.3 + beat * 0.5 * ctx.targets.scalePulse + treble * 0.3 * ctx.targets.glowIntensity;
+    this.group.position.z = (motionDepth - 1.0) * 1.5;
+
+    this.cageMaterial.opacity = 0.3 + beat * 0.5 * ctx.targets.scalePulse * motionIntensity + treble * 0.3 * ctx.targets.glowIntensity;
   }
 
   public getCameraHint() {

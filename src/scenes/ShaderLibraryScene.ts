@@ -1,7 +1,12 @@
 import * as THREE from 'three';
 import { IVisualScene, SceneRenderContext } from './BaseScene';
-import { SHADER_TEMPLATES, ShaderTemplateDefinition, ShaderTemplateId } from '../shaders/shaderTemplates';
-import { DEFAULT_SHADER_TEMPLATE_CONFIG } from '../types';
+import {
+  ShaderTemplateDefinition,
+  ShaderTemplateId,
+  sanitizeShaderGlsl,
+  getShaderTemplateById,
+} from '../shaders/shaderTemplates';
+import { DEFAULT_SHADER_TEMPLATE_CONFIG, ShaderTemplateConfig } from '../types';
 
 export class ShaderLibraryScene implements IVisualScene {
   public group = new THREE.Group();
@@ -13,12 +18,43 @@ export class ShaderLibraryScene implements IVisualScene {
   private time = 0;
   private lastCustomFrag?: string;
   private lastCustomVert?: string;
+  private hasFallbackOccurred = false;
+  private compileErrorListener?: () => void;
+  private customUpdateListener?: (e: Event) => void;
 
   public init(renderer: THREE.WebGLRenderer, scene: THREE.Scene) {
     this.buildShaderMesh('pulse');
+
+    // Listen for WebGL shader compilation failure events to auto-fallback safely
+    this.compileErrorListener = () => {
+      if (!this.hasFallbackOccurred && (this.lastCustomVert || this.lastCustomFrag)) {
+        console.warn('Shader compile error detected, falling back to safe template shader');
+        this.hasFallbackOccurred = true;
+        this.lastCustomVert = undefined;
+        this.lastCustomFrag = undefined;
+        this.buildShaderMesh(this.activeTemplateId);
+      }
+    };
+
+    window.addEventListener('audioflow:shader-compile-error', this.compileErrorListener);
+
+    // Listen for custom template edits/updates
+    this.customUpdateListener = (e: Event) => {
+      const customEvent = e as CustomEvent;
+      if (customEvent.detail?.template && customEvent.detail.template.id === this.activeTemplateId) {
+        this.buildShaderMesh(this.activeTemplateId);
+      }
+    };
+    window.addEventListener('audioflow:custom-shaders-updated', this.customUpdateListener);
   }
 
-  private buildShaderMesh(templateId: ShaderTemplateId, customVert?: string, customFrag?: string) {
+  private buildShaderMesh(
+    templateId: ShaderTemplateId,
+    customVert?: string,
+    customFrag?: string,
+    initialConfig?: ShaderTemplateConfig
+  ) {
+    this.hasFallbackOccurred = false;
     // Clean up existing
     if (this.mesh) {
       this.group.remove(this.mesh);
@@ -29,7 +65,7 @@ export class ShaderLibraryScene implements IVisualScene {
       this.material = null;
     }
 
-    const tmpl = SHADER_TEMPLATES.find((t) => t.id === templateId) || SHADER_TEMPLATES[0];
+    const tmpl = getShaderTemplateById(templateId);
     this.activeTemplateId = tmpl.id;
     this.lastCustomVert = customVert;
     this.lastCustomFrag = customFrag;
@@ -39,36 +75,68 @@ export class ShaderLibraryScene implements IVisualScene {
       this.geometry = new THREE.SphereGeometry(2.2, 128, 128);
     } else if (tmpl.geometryType === 'torus') {
       this.geometry = new THREE.TorusGeometry(2.0, 0.7, 64, 128);
+    } else if (tmpl.geometryType === 'cylinder') {
+      this.geometry = new THREE.CylinderGeometry(2.0, 2.0, 5.0, 64, 64, true);
     } else {
-      // Default high-tessellation plane for shockwaves and flow fields
+      // Default high-tessellation plane for shockwaves, fluid organic blobs and flow fields
       this.geometry = new THREE.PlaneGeometry(12, 12, 160, 160);
     }
 
-    const vertCode = customVert || tmpl.vertexShader;
-    const fragCode = customFrag || tmpl.fragmentShader;
+    const rawVert = customVert || tmpl.vertexShader;
+    const rawFrag = customFrag || tmpl.fragmentShader;
 
-    this.material = new THREE.ShaderMaterial({
-      vertexShader: vertCode,
-      fragmentShader: fragCode,
-      uniforms: {
-        uTime: { value: 0 },
-        uBass: { value: 0 },
-        uMid: { value: 0 },
-        uTreble: { value: 0 },
-        uBeat: { value: 0 },
-        uEnergy: { value: 0 },
-        uSpeed: { value: tmpl.defaultParams.speed },
-        uIntensity: { value: tmpl.defaultParams.intensity },
-        uAudioReactivity: { value: tmpl.defaultParams.audioReactivity },
-        uComplexity: { value: tmpl.defaultParams.complexity },
-        uPrimaryColor: { value: new THREE.Color(tmpl.defaultParams.primaryColor) },
-        uSecondaryColor: { value: new THREE.Color(tmpl.defaultParams.secondaryColor) },
-        uAccentColor: { value: new THREE.Color(tmpl.defaultParams.accentColor) },
-      },
-      side: THREE.DoubleSide,
-      transparent: true,
-      wireframe: tmpl.defaultParams.wireframe,
+    // Sanitize GLSL to prevent integer/float operand errors (e.g. * 20 * -> * 20.0 *)
+    let vertCode = sanitizeShaderGlsl(rawVert);
+    let fragCode = sanitizeShaderGlsl(rawFrag);
+
+    const pCol = initialConfig?.primaryColor || tmpl.defaultParams.primaryColor;
+    const sCol = initialConfig?.secondaryColor || tmpl.defaultParams.secondaryColor;
+    const aCol = initialConfig?.accentColor || tmpl.defaultParams.accentColor;
+    const wire = initialConfig?.wireframe !== undefined ? initialConfig.wireframe : tmpl.defaultParams.wireframe;
+
+    const createUniforms = () => ({
+      uTime: { value: 0 },
+      uBass: { value: 0 },
+      uMid: { value: 0 },
+      uTreble: { value: 0 },
+      uBeat: { value: 0 },
+      uEnergy: { value: 0 },
+      uSpeed: { value: initialConfig?.speed ?? tmpl.defaultParams.speed },
+      uIntensity: { value: initialConfig?.intensity ?? tmpl.defaultParams.intensity },
+      uAudioReactivity: { value: initialConfig?.audioReactivity ?? tmpl.defaultParams.audioReactivity },
+      uComplexity: { value: initialConfig?.complexity ?? tmpl.defaultParams.complexity },
+      uPrimaryColor: { value: new THREE.Color(pCol) },
+      uSecondaryColor: { value: new THREE.Color(sCol) },
+      uAccentColor: { value: new THREE.Color(aCol) },
+      uMotionIntensity: { value: 1.0 },
+      uMotionDistortion: { value: 1.0 },
+      uDepthParallax: { value: 1.0 },
+      uCameraMovement: { value: 1.0 },
+      uResolution: { value: new THREE.Vector2(window.innerWidth, window.innerHeight) },
     });
+
+    try {
+      this.material = new THREE.ShaderMaterial({
+        vertexShader: vertCode,
+        fragmentShader: fragCode,
+        uniforms: createUniforms(),
+        side: THREE.DoubleSide,
+        transparent: true,
+        wireframe: wire,
+      });
+    } catch (e) {
+      console.warn('Failed to initialize ShaderMaterial, falling back to default template:', e);
+      vertCode = tmpl.vertexShader;
+      fragCode = tmpl.fragmentShader;
+      this.material = new THREE.ShaderMaterial({
+        vertexShader: vertCode,
+        fragmentShader: fragCode,
+        uniforms: createUniforms(),
+        side: THREE.DoubleSide,
+        transparent: true,
+        wireframe: wire,
+      });
+    }
 
     this.mesh = new THREE.Mesh(this.geometry, this.material);
     this.group.add(this.mesh);
@@ -89,37 +157,77 @@ export class ShaderLibraryScene implements IVisualScene {
       !this.mesh ||
       !this.material
     ) {
-      this.buildShaderMesh(targetTemplateId, customVert, customFrag);
+      this.buildShaderMesh(targetTemplateId, customVert, customFrag, config);
     }
 
     if (!this.mesh || !this.material) return;
 
-    // Advance time modulated by speed
-    const speed = config.speed ?? 1.0;
-    this.time += ctx.delta * speed;
+    // Motion settings extraction
+    const motionSpeed = ctx.motion?.speed ?? 1.0;
+    const motionIntensity = ctx.motion?.intensity ?? 1.0;
+    const motionDistortion = ctx.motion?.distortion ?? 1.0;
+    const motionDepth = ctx.motion?.depth ?? 1.0;
+    const cameraMovement = ctx.motion?.cameraMovement ?? 1.0;
 
-    // Extract audio signals with band emphasis
-    const focus = config.audioBandFocus || 'all';
-    let bass = ctx.bass ?? ctx.features.bassValue;
-    let mid = ctx.mid ?? ctx.features.midValue;
-    let treble = ctx.treble ?? ctx.features.trebleValue;
-    let beat = ctx.beatPulse ?? ctx.features.beatPulse;
+    // Advance time modulated by both template speed and motion simulation speed
+    const effectiveSpeed = (config.speed ?? 1.0) * motionSpeed;
+    this.time += ctx.delta * effectiveSpeed;
 
-    if (focus === 'bass') {
-      bass *= 1.5;
-      mid *= 0.6;
-      treble *= 0.6;
-    } else if (focus === 'mid') {
-      mid *= 1.5;
-      bass *= 0.7;
-    } else if (focus === 'treble') {
-      treble *= 1.6;
-    } else if (focus === 'beat') {
-      beat *= 1.8;
+    // Audio signal extraction with organic ambient fallback if paused/idle
+    const isPlaying = ctx.isPlaying;
+    let rawBass = ctx.bass ?? ctx.features.bassValue ?? 0;
+    let rawMid = ctx.mid ?? ctx.features.midValue ?? 0;
+    let rawTreble = ctx.treble ?? ctx.features.trebleValue ?? 0;
+    let rawBeat = ctx.beatPulse ?? ctx.features.beatPulse ?? 0;
+    let rawEnergy = ctx.energy ?? ctx.features.energyValue ?? 0;
+
+    // Organic pulsating ambient baseline if audio is stopped or completely silent
+    if (!isPlaying || (rawBass === 0 && rawMid === 0 && rawTreble === 0 && rawBeat === 0)) {
+      const t = this.time * 2.8;
+      const beatCycle = Math.max(0, Math.sin(t * 2.2));
+      rawBeat = Math.pow(beatCycle, 5.0) * 0.95;
+      rawBass = Math.sin(t * 1.2) * 0.35 + 0.55;
+      rawMid = Math.sin(t * 1.8 + 1.0) * 0.3 + 0.5;
+      rawTreble = Math.cos(t * 2.6 + 2.0) * 0.35 + 0.45;
+      rawEnergy = (rawBass + rawMid + rawTreble) / 3.0;
     }
 
-    const audioReactivity = config.audioReactivity ?? 1.4;
-    const intensity = config.intensity ?? 1.2;
+    // Audio Band Emphasis Focus Filtering: dramatic sculpting per selected band
+    const focus = config.audioBandFocus || 'all';
+    let bass = rawBass * motionIntensity;
+    let mid = rawMid * motionIntensity;
+    let treble = rawTreble * motionIntensity;
+    let beat = rawBeat * motionIntensity;
+    let energy = rawEnergy * motionIntensity;
+
+    if (focus === 'bass') {
+      // Deep Bass Focus: massive low-frequency displacement, suppresses highs
+      bass = Math.min(3.2, bass * 2.6 + 0.25);
+      mid *= 0.35;
+      treble *= 0.25;
+      beat *= 0.75;
+    } else if (focus === 'mid') {
+      // Mid Melodic Focus: harmonic swirls, kaleidoscopic twists, fluid domain currents
+      mid = Math.min(3.2, mid * 2.6 + 0.3);
+      bass *= 0.35;
+      treble *= 0.35;
+      beat *= 0.65;
+    } else if (focus === 'treble') {
+      // Treble Shimmer Focus: radiant light rays, electric sparks, crisp caustics
+      treble = Math.min(3.2, treble * 2.8 + 0.3);
+      bass *= 0.25;
+      mid *= 0.35;
+      beat *= 0.55;
+    } else if (focus === 'beat') {
+      // Beat Rhythm Focus: explosive radial shockwaves, chromatic flashes, transient punch
+      beat = Math.min(3.5, beat * 3.2 + (energy > 0.3 ? 0.45 : 0.2));
+      bass *= 0.55;
+      mid *= 0.45;
+      treble *= 0.45;
+    }
+
+    const audioReactivity = (config.audioReactivity ?? 1.4) * motionIntensity;
+    const intensity = (config.intensity ?? 1.2) * motionIntensity;
     const complexity = config.complexity ?? 3.0;
 
     // Apply uniforms
@@ -129,31 +237,66 @@ export class ShaderLibraryScene implements IVisualScene {
     u.uMid.value = mid;
     u.uTreble.value = treble;
     u.uBeat.value = beat;
-    u.uEnergy.value = ctx.energy ?? ctx.features.energyValue;
-    u.uSpeed.value = speed;
+    u.uEnergy.value = energy;
+    u.uSpeed.value = effectiveSpeed;
     u.uIntensity.value = intensity;
     u.uAudioReactivity.value = audioReactivity;
     u.uComplexity.value = complexity;
+    if (u.uMotionIntensity) u.uMotionIntensity.value = motionIntensity;
+    if (u.uMotionDistortion) u.uMotionDistortion.value = motionDistortion;
+    if (u.uDepthParallax) u.uDepthParallax.value = motionDepth;
+    if (u.uCameraMovement) u.uCameraMovement.value = cameraMovement;
+    if (u.uResolution) u.uResolution.value.set(window.innerWidth, window.innerHeight);
 
-    if (config.primaryColor) {
-      u.uPrimaryColor.value.set(config.primaryColor);
+    // Color Palette: Prioritize template-specific config colors over global scene colors
+    const primaryCol = config.primaryColor || ctx.config.primaryColor;
+    if (primaryCol) {
+      try {
+        u.uPrimaryColor.value.set(primaryCol);
+      } catch {}
     }
-    if (config.secondaryColor) {
-      u.uSecondaryColor.value.set(config.secondaryColor);
+    const secondaryCol = config.secondaryColor || ctx.config.secondaryColor;
+    if (secondaryCol) {
+      try {
+        u.uSecondaryColor.value.set(secondaryCol);
+      } catch {}
     }
-    if (config.accentColor) {
-      u.uAccentColor.value.set(config.accentColor);
+    const accentCol = config.accentColor || ctx.config.accentColor;
+    if (accentCol) {
+      try {
+        u.uAccentColor.value.set(accentCol);
+      } catch {}
     }
 
-    this.material.wireframe = !!config.wireframe;
+    this.material.wireframe = config.wireframe !== undefined ? !!config.wireframe : !!ctx.config.wireframe;
 
-    // Subtle 3D mesh rotation if sphere or 3D geometry
+    // 3D mesh rotation and camera reaction
+    const camReaction = cameraMovement * (ctx.targets.cameraMotion ?? 1.0);
+    const depthParallax = motionDepth;
+
+    // Focus-specific physical scale modulation
+    const focusBassScale = focus === 'bass' ? bass * 0.18 : 0;
+    const focusBeatScale = focus === 'beat' ? beat * 0.26 : 0;
+
     if (this.mesh.geometry instanceof THREE.SphereGeometry || this.mesh.geometry instanceof THREE.TorusGeometry) {
-      this.mesh.rotation.y += ctx.delta * 0.3 * speed;
-      this.mesh.rotation.x += ctx.delta * 0.15 * speed;
+      this.mesh.rotation.y += ctx.delta * 0.35 * effectiveSpeed * (0.8 + ctx.targets.rotation * 0.4);
+      this.mesh.rotation.x += ctx.delta * 0.18 * effectiveSpeed;
+      // Parallax translation & scale
+      this.mesh.position.x = Math.sin(this.time * 0.5) * 0.2 * camReaction;
+      this.mesh.position.y = Math.cos(this.time * 0.4) * 0.2 * camReaction;
+      this.mesh.position.z = (depthParallax - 1.0) * 0.9;
+      const baseScale = 1.0 + (beat * 0.15 * motionDistortion) + focusBassScale + focusBeatScale;
+      this.mesh.scale.set(baseScale, baseScale, baseScale);
     } else {
-      // Gentle floating tilt for planar layouts
-      this.mesh.rotation.z = Math.sin(this.time * 0.2) * 0.05;
+      // Planar layouts: tilt, depth parallax and responsive motion sway
+      this.mesh.rotation.x = -Math.PI * 0.08 * (1.0 + camReaction * 0.6);
+      this.mesh.rotation.y = Math.sin(this.time * 0.3) * 0.12 * camReaction;
+      this.mesh.rotation.z = Math.sin(this.time * 0.2) * 0.06 * (1.0 + ctx.targets.rotation * 0.5);
+      this.mesh.position.z = (depthParallax - 1.0) * 1.4;
+      this.mesh.position.x = Math.sin(this.time * 0.6) * 0.18 * camReaction;
+      this.mesh.position.y = Math.cos(this.time * 0.5) * 0.14 * camReaction;
+      const baseScale = 1.0 + (beat * 0.1 * motionDistortion) + focusBassScale + focusBeatScale;
+      this.mesh.scale.set(baseScale, baseScale, baseScale);
     }
   }
 
@@ -166,6 +309,14 @@ export class ShaderLibraryScene implements IVisualScene {
   }
 
   public dispose() {
+    if (this.compileErrorListener) {
+      window.removeEventListener('audioflow:shader-compile-error', this.compileErrorListener);
+      this.compileErrorListener = undefined;
+    }
+    if (this.customUpdateListener) {
+      window.removeEventListener('audioflow:custom-shaders-updated', this.customUpdateListener);
+      this.customUpdateListener = undefined;
+    }
     if (this.mesh) {
       this.group.remove(this.mesh);
       this.geometry?.dispose();

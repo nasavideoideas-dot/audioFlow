@@ -22,7 +22,7 @@ import { AudioMappingModal } from './AudioMappingModal';
 import { ProjectsModal } from '../components/ProjectsModal';
 import { ExportModal } from './ExportModal';
 import { ShaderLibraryModal } from './ShaderLibraryModal';
-import { Globe, RefreshCw, Mic, Upload, Tv, Smartphone, Square, Maximize2, Sparkles } from 'lucide-react';
+import { Globe, Upload, Tv, Smartphone, Square, Maximize2 } from 'lucide-react';
 import { SceneManager } from '../renderer/SceneManager';
 import { VISUAL_WORLDS } from '../scenes/sceneRegistry';
 import { TextOverlay } from './TextOverlay';
@@ -49,8 +49,24 @@ export const EditorView: React.FC<EditorViewProps> = ({
   const [viewportFraming, setViewportFraming] = useState<'match-export' | '16:9' | '9:16' | '1:1' | 'full'>('match-export');
   const dragCounterRef = useRef(0);
 
-  // Project state
+  // Project state - restored from browser localStorage if available
   const [project, setProject] = useState<Project>(() => {
+    if (typeof window !== 'undefined') {
+      try {
+        const savedSession = localStorage.getItem('audioflow_active_session_project');
+        if (savedSession) {
+          const parsed = JSON.parse(savedSession);
+          if (parsed && parsed.id && parsed.sceneConfig) {
+            if (initialWorldId) {
+              parsed.sceneConfig.worldId = initialWorldId;
+            }
+            return parsed;
+          }
+        }
+      } catch (err) {
+        console.warn('Failed to restore active session project from localStorage:', err);
+      }
+    }
     const p = createDefaultProject();
     if (initialWorldId) {
       p.sceneConfig.worldId = initialWorldId;
@@ -71,7 +87,6 @@ export const EditorView: React.FC<EditorViewProps> = ({
   const [duration, setDuration] = useState(32);
   const [isPlaying, setIsPlaying] = useState(false);
   const [isLooping, setIsLooping] = useState(true);
-  const [isMicActive, setIsMicActive] = useState(false);
   const [waveformData, setWaveformData] = useState<Float32Array | null>(null);
   const [currentBeatPulse, setCurrentBeatPulse] = useState(0);
   const [isDraggingFile, setIsDraggingFile] = useState(false);
@@ -102,7 +117,7 @@ export const EditorView: React.FC<EditorViewProps> = ({
     setHistoryIndex((prev) => Math.min(prev + 1, 24));
   }, [historyIndex]);
 
-  // Update project and trigger autosave to IndexedDB
+  // Update project and trigger autosave to IndexedDB & localStorage session cache
   const updateProject = useCallback((updater: (prev: Project) => Project, pushToHistory = true) => {
     setProject((prev) => {
       const next = updater(prev);
@@ -111,6 +126,13 @@ export const EditorView: React.FC<EditorViewProps> = ({
         pushHistory(prev);
       }
       projectDb.saveProject(next);
+      if (typeof window !== 'undefined') {
+        try {
+          localStorage.setItem('audioflow_active_session_project', JSON.stringify(next));
+        } catch (err) {
+          console.warn('Failed to cache session project to localStorage:', err);
+        }
+      }
       return next;
     });
   }, [pushHistory]);
@@ -122,6 +144,13 @@ export const EditorView: React.FC<EditorViewProps> = ({
       projectRef.current = found;
       setProject(found);
       mappingEngineRef.current.setRules(found.mappings);
+      if (typeof window !== 'undefined') {
+        try {
+          localStorage.setItem('audioflow_active_session_project', JSON.stringify(found));
+        } catch (err) {
+          console.warn('Failed to cache loaded project to localStorage:', err);
+        }
+      }
     }
   };
 
@@ -166,7 +195,6 @@ export const EditorView: React.FC<EditorViewProps> = ({
       setIsPlaying(audioEngine.getIsPlaying());
       setIsLooping(audioEngine.getLoop());
       setWaveformData(audioEngine.getWaveformData());
-      setIsMicActive(audioEngine.getIsMicActive());
     });
 
     // Save project initial record
@@ -432,7 +460,6 @@ export const EditorView: React.FC<EditorViewProps> = ({
         activeWorldId={project.sceneConfig.worldId}
         activePresetId={project.visualPreset}
         audioTrackTitle={audioEngine.getTrackMeta().title}
-        isMicActive={isMicActive}
         canUndo={historyIndex > 0}
         canRedo={historyIndex < history.length - 1}
         isFullscreen={isFullscreen}
@@ -446,7 +473,6 @@ export const EditorView: React.FC<EditorViewProps> = ({
         onSelectPreset={handleSelectPreset}
         onUploadAudio={triggerAudioUpload}
         onSelectDemoTrack={handleSelectDemoTrack}
-        onToggleMic={() => audioEngine.toggleMic()}
         onUndo={handleUndo}
         onRedo={handleRedo}
         onOpenProjects={() => {
@@ -478,85 +504,51 @@ export const EditorView: React.FC<EditorViewProps> = ({
           onDragOver={handleDragOver}
           onDrop={handleDrop}
         >
-          {/* Active World Badge & Quick Action Overlays */}
-          <div className="absolute top-4 left-4 z-20 flex flex-wrap items-center gap-2 pointer-events-auto">
-            <div className="flex items-center gap-2 px-3 py-1.5 rounded-lg bg-black/60 backdrop-blur-md border border-white/10 text-xs text-white/90 shadow-lg">
+          {/* Viewport Info & Aspect Ratio Framing HUD */}
+          <div className="absolute top-4 left-4 z-20 flex items-center gap-2 pointer-events-auto">
+            <div className="flex items-center gap-2 px-3 py-1.5 rounded-lg bg-black/60 backdrop-blur-md border border-white/10 text-xs text-white/90 shadow-lg select-none">
               <Globe className="w-3.5 h-3.5 text-sky-400" />
               <span className="font-medium">
                 {VISUAL_WORLDS.find((w) => w.id === project.sceneConfig.worldId)?.name || 'Custom World'}
               </span>
-              <span className="text-white/40">•</span>
-              <span className="text-white/50">
-                {VISUAL_WORLDS.find((w) => w.id === project.sceneConfig.worldId)?.category}
-              </span>
-            </div>
-
-            <div className="relative group">
-              <button
-                type="button"
-                className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-white/5 hover:bg-white/10 backdrop-blur-md border border-white/10 text-xs text-white/80 transition-colors cursor-pointer"
-              >
-                <RefreshCw className="w-3 h-3 text-white/60" />
-                <span>Switch World</span>
-              </button>
-              <div className="hidden group-hover:block group-focus-within:block absolute top-full left-0 mt-1 w-56 py-1.5 bg-[#0e1217] border border-white/10 rounded-xl shadow-2xl z-30 max-h-80 overflow-y-auto">
-                {VISUAL_WORLDS.map((w) => (
-                  <button
-                    key={w.id}
-                    type="button"
-                    onClick={() =>
-                      updateProject((prev) => ({
-                        ...prev,
-                        sceneConfig: { ...prev.sceneConfig, worldId: w.id },
-                      }))
-                    }
-                    className={`w-full px-3 py-2 text-left text-xs flex flex-col gap-0.5 hover:bg-white/5 cursor-pointer ${
-                      project.sceneConfig.worldId === w.id
-                        ? 'bg-sky-500/10 text-sky-300 font-medium'
-                        : 'text-white/80'
-                    }`}
-                  >
-                    <div className="flex items-center justify-between">
-                      <span>{w.name}</span>
-                      <span className="text-[10px] text-white/40">{w.category}</span>
-                    </div>
-                    <span className="text-[10px] text-white/50 truncate">{w.tagline}</span>
-                  </button>
-                ))}
-              </div>
+              {project.sceneConfig.worldId === 'shader-library' && project.sceneConfig.shaderTemplate?.activeTemplate && (
+                <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-sky-500/20 text-sky-300 border border-sky-400/30 uppercase">
+                  {project.sceneConfig.shaderTemplate.activeTemplate}
+                </span>
+              )}
             </div>
 
             {/* Viewport Aspect Ratio Framing Selector */}
             <div className="relative group">
               <button
                 type="button"
-                className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-sky-500/10 hover:bg-sky-500/20 backdrop-blur-md border border-sky-400/30 text-xs text-sky-200 transition-colors cursor-pointer shadow-lg"
-                title="Framing Preview (ensures building matches exact export output)"
+                className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-black/60 hover:bg-black/80 backdrop-blur-md border border-white/10 text-xs text-white/80 transition-colors cursor-pointer shadow-lg"
+                title="Aspect Ratio Framing (matches export dimensions)"
               >
                 {project.exportConfig.aspectRatio === '9:16' ? (
                   <Smartphone className="w-3.5 h-3.5 text-sky-400" />
                 ) : project.exportConfig.aspectRatio === '1:1' ? (
                   <Square className="w-3.5 h-3.5 text-sky-400" />
                 ) : viewportFraming === 'full' ? (
-                  <Maximize2 className="w-3.5 h-3.5 text-sky-400" />
+                  <Maximize2 className="w-3.5 h-3.5 text-neutral-400" />
                 ) : (
                   <Tv className="w-3.5 h-3.5 text-sky-400" />
                 )}
-                <span className="font-medium">
+                <span className="font-medium text-xs">
                   {viewportFraming === 'full'
                     ? 'Full Viewport'
                     : `${project.exportConfig.aspectRatio} ${
                         project.exportConfig.aspectRatio === '9:16'
-                          ? '(Vertical)'
+                          ? '(9:16)'
                           : project.exportConfig.aspectRatio === '16:9'
-                          ? '(Landscape)'
-                          : '(Square)'
+                          ? '(16:9)'
+                          : '(1:1)'
                       }`}
                 </span>
               </button>
               <div className="hidden group-hover:block group-focus-within:block absolute top-full left-0 mt-1 w-52 py-1.5 bg-[#0e1217] border border-white/10 rounded-xl shadow-2xl z-30">
                 <div className="px-3 py-1 text-[10px] font-semibold text-neutral-400 uppercase tracking-wider">
-                  Live Framing Format
+                  Framing Format
                 </div>
                 <button
                   type="button"
@@ -638,48 +630,6 @@ export const EditorView: React.FC<EditorViewProps> = ({
                 </button>
               </div>
             </div>
-
-            {/* Quick Upload Audio Button */}
-            <button
-              id="btn-quick-upload-audio"
-              type="button"
-              onClick={triggerAudioUpload}
-              className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-sky-500/10 hover:bg-sky-500/20 backdrop-blur-md border border-sky-400/40 text-xs font-semibold text-sky-200 transition-colors cursor-pointer shadow-lg active:scale-95"
-              title="Upload Audio File (MP3, WAV, FLAC, AAC, OGG)"
-            >
-              <Upload className="w-3.5 h-3.5 text-sky-400" />
-              <span>Upload Audio</span>
-            </button>
-
-            {/* Quick Shader Library Button */}
-            <button
-              id="btn-quick-shader-library"
-              type="button"
-              onClick={() => setIsShaderLibraryOpen(true)}
-              className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg backdrop-blur-md text-xs font-semibold transition-colors cursor-pointer shadow-lg active:scale-95 ${
-                project.sceneConfig.worldId === 'shader-library'
-                  ? 'bg-sky-500/20 hover:bg-sky-500/30 border border-sky-400/60 text-sky-200 shadow-sky-500/10'
-                  : 'bg-black/60 hover:bg-black/80 border border-white/10 text-white/90'
-              }`}
-              title="Open GLSL Shader Library (Pulse, Flow, Geometric, Cyber Grid, etc.)"
-            >
-              <Sparkles className={`w-3.5 h-3.5 ${project.sceneConfig.worldId === 'shader-library' ? 'text-sky-400 animate-pulse' : 'text-sky-400'}`} />
-              <span>Shader Library</span>
-              {project.sceneConfig.worldId === 'shader-library' && (
-                <span className="px-1.5 py-0.5 rounded text-[10px] font-mono bg-sky-500/40 text-sky-200 uppercase">
-                  {project.sceneConfig.shaderTemplate?.activeTemplate || 'pulse'}
-                </span>
-              )}
-            </button>
-
-            {/* Live Mic Voice Status Pill */}
-            {isMicActive && (
-              <div className="flex items-center gap-2 px-3 py-1.5 rounded-lg bg-rose-950/70 border border-rose-500/50 backdrop-blur-md text-xs text-rose-200 shadow-[0_0_20px_rgba(244,63,94,0.3)] animate-pulse">
-                <Mic className="w-3.5 h-3.5 text-rose-400" />
-                <span className="font-mono font-semibold tracking-wide">VOICE LIVE</span>
-                <span className="text-rose-300/60 hidden sm:inline">• Speak or sing into your mic</span>
-              </div>
-            )}
           </div>
 
           {/* Framed Canvas Container strictly synchronized with target Export Aspect Ratio */}
@@ -732,10 +682,8 @@ export const EditorView: React.FC<EditorViewProps> = ({
             exportConfig={project.exportConfig}
             audioDuration={project.audioDuration}
             audioTrackMeta={audioEngine.getTrackMeta()}
-            isMicActive={isMicActive}
             onUploadAudio={triggerAudioUpload}
             onSelectDemoTrack={handleSelectDemoTrack}
-            onToggleMic={() => audioEngine.toggleMic()}
             onOpenShaderLibrary={() => setIsShaderLibraryOpen(true)}
             onUpdateScene={(up) =>
               updateProject((prev) => ({
@@ -784,13 +732,11 @@ export const EditorView: React.FC<EditorViewProps> = ({
         duration={duration}
         isPlaying={isPlaying}
         isLooping={isLooping}
-        isMicActive={isMicActive}
         waveformData={waveformData}
         markers={project.markers}
         onTogglePlay={() => audioEngine.togglePlay()}
         onSeek={(t) => audioEngine.seek(t)}
         onToggleLoop={() => audioEngine.setLoop(!isLooping)}
-        onToggleMic={() => audioEngine.toggleMic()}
         onUploadAudio={triggerAudioUpload}
         onAddMarker={handleAddMarker}
         onSelectMarker={(t) => audioEngine.seek(t)}

@@ -64,6 +64,25 @@ export class SceneManager {
     this.renderer.toneMappingExposure = 1.15;
     this.renderer.setClearColor(0x050608, 1.0);
 
+    // Safely intercept and dispatch shader compilation errors so custom shaders gracefully recover
+    this.renderer.debug.onShaderError = (gl, program, glVertexShader, glFragmentShader) => {
+      const vLog = glVertexShader ? gl.getShaderInfoLog(glVertexShader) : '';
+      const fLog = glFragmentShader ? gl.getShaderInfoLog(glFragmentShader) : '';
+      const pLog = program ? gl.getProgramInfoLog(program) : '';
+      const rawMsg = vLog || fLog || pLog || 'Shader compilation error';
+      console.warn('Three.js Shader compilation error caught by SceneManager:', rawMsg);
+      window.dispatchEvent(
+        new CustomEvent('audioflow:shader-compile-error', {
+          detail: {
+            vLog,
+            fLog,
+            pLog,
+            message: rawMsg,
+          },
+        })
+      );
+    };
+
     this.scene = new THREE.Scene();
     this.scene.background = new THREE.Color(0x050608);
     this.camera = new THREE.PerspectiveCamera(45, 1, 0.1, 100);
@@ -212,7 +231,7 @@ export class SceneManager {
     motionConfig: MotionConfig,
     effectsConfig: EffectsConfig
   ): void {
-    if (!this.activeScene) {
+    if (!this.activeScene || this.activeWorldId !== sceneConfig.worldId) {
       this.setWorld(sceneConfig.worldId);
     }
 
@@ -223,17 +242,21 @@ export class SceneManager {
     }
 
     // Camera Auto-Orbit & Audio Motion
+    const orbitSpeed = sceneConfig.cameraOrbitSpeed * (motionConfig.speed ?? 1.0);
+    const camMovement = (motionConfig.cameraMovement ?? 1.0) * (motionConfig.intensity ?? 1.0);
+    const depthParallax = (motionConfig.depth ?? 1.0);
+
     if (sceneConfig.cameraAutoOrbit) {
-      this.orbitAngle += delta * sceneConfig.cameraOrbitSpeed * (0.8 + targets.cameraMotion * 0.4);
+      this.orbitAngle += delta * orbitSpeed * (0.8 + targets.cameraMotion * camMovement * 0.4);
     }
 
-    const dist = sceneConfig.cameraDistance + (features.beatPulse * 0.3 * targets.cameraMotion);
+    const dist = (sceneConfig.cameraDistance * depthParallax) + (features.beatPulse * 0.35 * targets.cameraMotion * camMovement);
     const totalAngleX = this.orbitAngle + this.manualOrbitX;
     const totalAngleY = this.manualOrbitY;
 
     this.targetCameraPos.set(
       Math.sin(totalAngleX) * Math.cos(totalAngleY) * dist,
-      Math.sin(totalAngleY) * dist + (Math.sin(elapsedTime * 0.8) * 0.2 * targets.cameraMotion),
+      Math.sin(totalAngleY) * dist + (Math.sin(elapsedTime * 0.8 * (motionConfig.speed ?? 1.0)) * 0.25 * targets.cameraMotion * camMovement),
       Math.cos(totalAngleX) * Math.cos(totalAngleY) * dist
     );
 
@@ -267,16 +290,18 @@ export class SceneManager {
 
     // Dynamic Three-Point Studio Lighting Rig Update
     const lighting = sceneConfig.lighting ?? DEFAULT_LIGHTING_CONFIG;
-    if (lighting.enabled) {
-      const master = lighting.masterIntensity ?? 1.4;
-      const pulse = lighting.audioReactive ? (features.beatPulse * 0.45 + features.energyValue * 0.2) : 0;
+    const isLit = !!lighting.enabled;
 
-      this.keyLight.intensity = ((lighting.keyIntensity ?? 2.8) * master) + (pulse * 0.7);
-      this.fillLight.intensity = ((lighting.fillIntensity ?? 1.8) * master) + (pulse * 0.35);
-      this.backRimLight.intensity = ((lighting.rimIntensity ?? 2.5) * master) + (pulse * 0.8);
-      this.rimKickerLight.intensity = (((lighting.rimIntensity ?? 2.5) * 0.6) * master) + (pulse * 0.4);
-      this.hemiLight.intensity = ((lighting.ambientIntensity ?? 0.85) * master) + (pulse * 0.2);
-      this.ambientLight.intensity = (lighting.ambientIntensity ?? 0.85) * 0.5 * master;
+    if (isLit) {
+      const master = lighting.masterIntensity ?? 1.4;
+      const pulse = lighting.audioReactive ? (features.beatPulse * 0.7 + features.energyValue * 0.3) : 0;
+
+      this.keyLight.intensity = ((lighting.keyIntensity ?? 3.2) * master) + (pulse * 1.2);
+      this.fillLight.intensity = ((lighting.fillIntensity ?? 2.0) * master) + (pulse * 0.6);
+      this.backRimLight.intensity = ((lighting.rimIntensity ?? 3.0) * master) + (pulse * 1.4);
+      this.rimKickerLight.intensity = (((lighting.rimIntensity ?? 3.0) * 0.75) * master) + (pulse * 0.8);
+      this.hemiLight.intensity = ((lighting.ambientIntensity ?? 0.85) * master) + (pulse * 0.3);
+      this.ambientLight.intensity = (lighting.ambientIntensity ?? 0.85) * 0.6 * master;
 
       if (lighting.keyColor) this.keyLight.color.set(lighting.keyColor);
       if (lighting.fillColor) this.fillLight.color.set(lighting.fillColor);
@@ -284,14 +309,21 @@ export class SceneManager {
         this.backRimLight.color.set(lighting.rimColor);
         this.rimKickerLight.color.set(lighting.rimColor);
       }
+
+      // Background atmospheric tint based on lighting mood
+      if (lighting.keyColor) {
+        const tint = new THREE.Color(lighting.keyColor);
+        this.scene.background = new THREE.Color(0x050608).lerp(tint, Math.min(0.12, 0.035 * master));
+      }
     } else {
-      // Basic minimal fallback
-      this.keyLight.intensity = 1.0;
-      this.fillLight.intensity = 0.5;
-      this.backRimLight.intensity = 0.6;
-      this.rimKickerLight.intensity = 0.3;
-      this.hemiLight.intensity = 0.4;
-      this.ambientLight.intensity = 0.2;
+      // Disabled: Lights completely dark!
+      this.keyLight.intensity = 0.0;
+      this.fillLight.intensity = 0.0;
+      this.backRimLight.intensity = 0.0;
+      this.rimKickerLight.intensity = 0.0;
+      this.hemiLight.intensity = 0.04;
+      this.ambientLight.intensity = 0.01;
+      this.scene.background = new THREE.Color(0x020204);
     }
 
     // ==========================================
@@ -328,8 +360,9 @@ export class SceneManager {
     this.cinemaPass.uniforms.uTime.value = elapsedTime;
     this.cinemaPass.uniforms.uBeatPulse.value = features.beatPulse;
 
-    // Tone mapping and exposure modulation
-    this.renderer.toneMappingExposure = 1.05 + effectsConfig.glow * 0.2 + features.beatPulse * 0.12;
+    // Tone mapping and exposure modulation directly linked to light master brightness
+    const baseExposure = isLit ? (0.7 + (lighting.masterIntensity ?? 1.4) * 0.28) : 0.6;
+    this.renderer.toneMappingExposure = baseExposure + effectsConfig.glow * 0.22 + features.beatPulse * 0.12;
 
     // Render through full-screen post-processing pipeline
     this.composer.render(delta);

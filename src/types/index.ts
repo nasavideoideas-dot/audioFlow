@@ -86,7 +86,8 @@ export type ShaderTemplateId =
   | 'geometric'
   | 'cyber-grid'
   | 'neon-plasma'
-  | 'quantum-vortex';
+  | 'quantum-vortex'
+  | (string & {});
 
 export interface ShaderTemplateConfig {
   activeTemplate: ShaderTemplateId;

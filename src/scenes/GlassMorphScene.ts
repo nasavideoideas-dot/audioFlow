@@ -112,9 +112,10 @@ export class GlassMorphScene implements IVisualScene {
     if (this.glassMaterial) {
       this.glassMaterial.color.set(ctx.config.primaryColor);
       this.glassMaterial.attenuationColor.set(ctx.config.primaryColor);
+      this.glassMaterial.attenuationDistance = 0.9;
       this.glassMaterial.roughness = Math.max(0.01, ctx.config.roughness);
       this.glassMaterial.wireframe = !!ctx.config.wireframe;
-      this.glassMaterial.transmission = ctx.config.transmission || 0.92;
+      this.glassMaterial.transmission = ctx.config.transmission || 0.88;
       this.glassMaterial.ior = ctx.config.ior || 1.52;
     }
 
@@ -126,14 +127,26 @@ export class GlassMorphScene implements IVisualScene {
       this.innerMaterial.wireframe = !!ctx.config.wireframe;
     }
 
-    // Light pulsing
+    // Light pulsing scaled by studio lighting config
+    const lighting = ctx.config.lighting;
+    const isLit = lighting?.enabled ?? true;
+    const master = isLit ? (lighting?.masterIntensity ?? 1.4) : 0.08;
+
     if (this.light1) {
-      this.light1.color.set(ctx.config.primaryColor);
-      this.light1.intensity = 15 + bass * 25 * ctx.targets.deformation + beat * 30 * ctx.targets.scalePulse;
+      if (isLit && lighting?.keyColor) {
+        this.light1.color.set(lighting.keyColor);
+      } else {
+        this.light1.color.set(ctx.config.primaryColor);
+      }
+      this.light1.intensity = (12 + bass * 20 * ctx.targets.deformation + beat * 25 * ctx.targets.scalePulse) * (master / 1.4);
     }
     if (this.light2) {
-      this.light2.color.set(ctx.config.accentColor);
-      this.light2.intensity = 15 + treble * 20 * ctx.targets.glowIntensity;
+      if (isLit && lighting?.rimColor) {
+        this.light2.color.set(lighting.rimColor);
+      } else {
+        this.light2.color.set(ctx.config.accentColor);
+      }
+      this.light2.intensity = (12 + treble * 18 * ctx.targets.glowIntensity) * (master / 1.4);
     }
   }
 

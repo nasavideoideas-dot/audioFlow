@@ -82,6 +82,7 @@ export class ParticleUniverseScene implements IVisualScene {
     const colors = this.geometry.attributes.color.array as Float32Array;
 
     const primaryCol = new THREE.Color(ctx.config.primaryColor);
+    const secondaryCol = new THREE.Color(ctx.config.secondaryColor);
     const accentCol = new THREE.Color(ctx.config.accentColor);
 
     // Apply beat burst impulses
@@ -125,10 +126,14 @@ export class ParticleUniverseScene implements IVisualScene {
       positions[idx] += (positions[idx] * (targetR / Math.max(0.1, curDist)) - positions[idx]) * pull;
       positions[idx + 2] += (positions[idx + 2] * (targetR / Math.max(0.1, curDist)) - positions[idx + 2]) * pull;
 
-      // Color gradation with speed and beat
+      // Color gradation with orbital phase, speed and beat
       const speedMag = Math.sqrt(this.burstVelocities[idx] ** 2 + this.burstVelocities[idx + 1] ** 2 + this.burstVelocities[idx + 2] ** 2);
-      const tCol = Math.min(1.0, speedMag * 0.3 + beat * 0.4);
-      const col = primaryCol.clone().lerp(accentCol, tCol);
+      const tCol = Math.min(1.0, speedMag * 0.35 + beat * 0.5);
+      const orbitPhase = Math.sin((i / this.count) * Math.PI * 4 + this.time * 0.5) * 0.5 + 0.5;
+      const col = primaryCol.clone().lerp(secondaryCol, orbitPhase);
+      if (tCol > 0.05) {
+        col.lerp(accentCol, tCol);
+      }
       colors[idx] = col.r;
       colors[idx + 1] = col.g;
       colors[idx + 2] = col.b;

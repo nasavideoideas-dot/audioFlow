@@ -95,6 +95,10 @@ export class LiquidSpectrumScene implements IVisualScene {
       uniform vec3 uAccentColor;
       uniform float uGlow;
       uniform float uTime;
+      uniform vec3 uKeyLightColor;
+      uniform float uKeyLightIntensity;
+      uniform vec3 uFillLightColor;
+      uniform float uLightingEnabled;
 
       varying vec2 vUv;
       varying vec3 vNormal;
@@ -115,12 +119,19 @@ export class LiquidSpectrumScene implements IVisualScene {
         // Iridescent reflection highlight
         vec3 iridescent = uAccentColor * fresnel * (1.0 + uGlow * 1.5);
 
-        // Specular highlight
+        // Specular highlight powered by Studio Lighting Rig
         vec3 lightDir = normalize(vec3(0.5, 0.8, 1.0));
         vec3 halfVec = normalize(lightDir + viewDir);
-        float spec = pow(max(0.0, dot(normal, halfVec)), 32.0) * 0.9;
+        float spec = pow(max(0.0, dot(normal, halfVec)), 28.0);
 
-        vec3 finalColor = baseCol + iridescent + vec3(spec);
+        vec3 lightShine = vec3(0.0);
+        if (uLightingEnabled > 0.5) {
+          lightShine = (uKeyLightColor * spec * uKeyLightIntensity * 0.65) + (uFillLightColor * fresnel * 0.35);
+        } else {
+          lightShine = vec3(spec * 0.1);
+        }
+
+        vec3 finalColor = baseCol + iridescent + lightShine;
 
         gl_FragColor = vec4(finalColor, 1.0);
       }
@@ -140,6 +151,10 @@ export class LiquidSpectrumScene implements IVisualScene {
         uSecondaryColor: { value: new THREE.Color('#0f172a') },
         uAccentColor: { value: new THREE.Color('#ec4899') },
         uGlow: { value: 1.0 },
+        uKeyLightColor: { value: new THREE.Color('#ffffff') },
+        uKeyLightIntensity: { value: 1.4 },
+        uFillLightColor: { value: new THREE.Color('#bfdbfe') },
+        uLightingEnabled: { value: 1.0 },
       },
       wireframe: false,
       side: THREE.DoubleSide,
@@ -173,6 +188,19 @@ export class LiquidSpectrumScene implements IVisualScene {
     this.material.uniforms.uPrimaryColor.value.set(ctx.config.primaryColor);
     this.material.uniforms.uSecondaryColor.value.set(ctx.config.secondaryColor);
     this.material.uniforms.uAccentColor.value.set(ctx.config.accentColor);
+
+    // Update Studio Lighting response
+    const lighting = ctx.config.lighting;
+    const isLit = lighting?.enabled ?? true;
+    this.material.uniforms.uLightingEnabled.value = isLit ? 1.0 : 0.0;
+    if (lighting?.keyColor) {
+      this.material.uniforms.uKeyLightColor.value.set(lighting.keyColor);
+    }
+    if (lighting?.fillColor) {
+      this.material.uniforms.uFillLightColor.value.set(lighting.fillColor);
+    }
+    this.material.uniforms.uKeyLightIntensity.value =
+      (lighting?.keyIntensity ?? 3.0) * (lighting?.masterIntensity ?? 1.4) * 0.35;
 
     this.material.wireframe = ctx.config.wireframe;
 

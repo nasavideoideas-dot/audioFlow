@@ -131,8 +131,13 @@ export class BlackHoleScene implements IVisualScene {
 
     // Accretion disk particles rotation & audio warping
     const positions = this.particleGeo.attributes.position.array as Float32Array;
+    const colors = this.particleGeo.attributes.color.array as Float32Array;
     const speedMult = (1.0 + mid * 2.2 * ctx.targets.particleSpeed) * ctx.motion.speed;
     const gravPull = bass * 0.2 * ctx.targets.deformation;
+
+    const primaryCol = new THREE.Color(ctx.config.primaryColor);
+    const secondaryCol = new THREE.Color(ctx.config.secondaryColor);
+    const accentCol = new THREE.Color(ctx.config.accentColor);
 
     for (let i = 0; i < this.particleCount; i++) {
       this.pAngles[i] += this.pSpeeds[i] * speedMult * ctx.delta;
@@ -146,8 +151,19 @@ export class BlackHoleScene implements IVisualScene {
       positions[i * 3] = x;
       positions[i * 3 + 1] = y;
       positions[i * 3 + 2] = z;
+
+      // Color from inner primary to outer secondary, with accent pulse
+      const t = Math.min(1.0, Math.max(0.0, (this.pRadii[i] - 1.6) / 4.2));
+      const col = primaryCol.clone().lerp(secondaryCol, t);
+      if (beat > 0.3 && t < 0.35) {
+        col.lerp(accentCol, beat * 0.7);
+      }
+      colors[i * 3] = col.r;
+      colors[i * 3 + 1] = col.g;
+      colors[i * 3 + 2] = col.b;
     }
     this.particleGeo.attributes.position.needsUpdate = true;
+    this.particleGeo.attributes.color.needsUpdate = true;
 
     // Relativistic camera orbit & audio rotation
     this.group.rotation.y += ctx.delta * 0.1 * (1.0 + ctx.targets.rotation * 0.5);
