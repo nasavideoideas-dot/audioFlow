@@ -5,6 +5,7 @@ import {
   ShaderTemplateId,
   sanitizeShaderGlsl,
   getShaderTemplateById,
+  DEFAULT_CUSTOM_VERTEX_SHADER,
 } from '../shaders/shaderTemplates';
 import { DEFAULT_SHADER_TEMPLATE_CONFIG, ShaderTemplateConfig } from '../types';
 
@@ -82,7 +83,19 @@ export class ShaderLibraryScene implements IVisualScene {
       this.geometry = new THREE.PlaneGeometry(12, 12, 160, 160);
     }
 
-    const rawVert = customVert || tmpl.vertexShader;
+    const passThroughVert = `
+      varying vec2 vUv;
+      varying vec3 vPosition;
+      varying float vDisplacement;
+
+      void main() {
+        vUv = uv;
+        vPosition = position;
+        vDisplacement = 0.0;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }
+    `;
+    const rawVert = customVert || tmpl.vertexShader || passThroughVert;
     const rawFrag = customFrag || tmpl.fragmentShader;
 
     // Sanitize GLSL to prevent integer/float operand errors (e.g. * 20 * -> * 20.0 *)
@@ -173,62 +186,73 @@ export class ShaderLibraryScene implements IVisualScene {
     const effectiveSpeed = (config.speed ?? 1.0) * motionSpeed;
     this.time += ctx.delta * effectiveSpeed;
 
-    // Audio signal extraction with organic ambient fallback if paused/idle
+    // Audio signal extraction
     const isPlaying = ctx.isPlaying;
+    const hasAudioSignal =
+      (ctx.bass ?? 0) > 0.005 ||
+      (ctx.mid ?? 0) > 0.005 ||
+      (ctx.treble ?? 0) > 0.005 ||
+      (ctx.features.bassValue ?? 0) > 0.005 ||
+      (ctx.features.energyValue ?? 0) > 0.005;
+
     let rawBass = ctx.bass ?? ctx.features.bassValue ?? 0;
     let rawMid = ctx.mid ?? ctx.features.midValue ?? 0;
     let rawTreble = ctx.treble ?? ctx.features.trebleValue ?? 0;
     let rawBeat = ctx.beatPulse ?? ctx.features.beatPulse ?? 0;
     let rawEnergy = ctx.energy ?? ctx.features.energyValue ?? 0;
 
-    // Organic pulsating ambient baseline if audio is stopped or completely silent
-    if (!isPlaying || (rawBass === 0 && rawMid === 0 && rawTreble === 0 && rawBeat === 0)) {
-      const t = this.time * 2.8;
-      const beatCycle = Math.max(0, Math.sin(t * 2.2));
-      rawBeat = Math.pow(beatCycle, 5.0) * 0.95;
-      rawBass = Math.sin(t * 1.2) * 0.35 + 0.55;
-      rawMid = Math.sin(t * 1.8 + 1.0) * 0.3 + 0.5;
-      rawTreble = Math.cos(t * 2.6 + 2.0) * 0.35 + 0.45;
+    // Gentle ambient breathing baseline only when audio is stopped or idle
+    if (!isPlaying || !hasAudioSignal) {
+      const t = this.time * 1.2;
+      rawBeat = Math.pow(Math.max(0, Math.sin(t * 1.8)), 8.0) * 0.25;
+      rawBass = Math.sin(t * 0.9) * 0.08 + 0.14;
+      rawMid = Math.sin(t * 1.2 + 0.8) * 0.06 + 0.12;
+      rawTreble = Math.cos(t * 1.5 + 1.4) * 0.05 + 0.10;
       rawEnergy = (rawBass + rawMid + rawTreble) / 3.0;
-    }
-
-    // Audio Band Emphasis Focus Filtering: dramatic sculpting per selected band
-    const focus = config.audioBandFocus || 'all';
-    let bass = rawBass * motionIntensity;
-    let mid = rawMid * motionIntensity;
-    let treble = rawTreble * motionIntensity;
-    let beat = rawBeat * motionIntensity;
-    let energy = rawEnergy * motionIntensity;
-
-    if (focus === 'bass') {
-      // Deep Bass Focus: massive low-frequency displacement, suppresses highs
-      bass = Math.min(3.2, bass * 2.6 + 0.25);
-      mid *= 0.35;
-      treble *= 0.25;
-      beat *= 0.75;
-    } else if (focus === 'mid') {
-      // Mid Melodic Focus: harmonic swirls, kaleidoscopic twists, fluid domain currents
-      mid = Math.min(3.2, mid * 2.6 + 0.3);
-      bass *= 0.35;
-      treble *= 0.35;
-      beat *= 0.65;
-    } else if (focus === 'treble') {
-      // Treble Shimmer Focus: radiant light rays, electric sparks, crisp caustics
-      treble = Math.min(3.2, treble * 2.8 + 0.3);
-      bass *= 0.25;
-      mid *= 0.35;
-      beat *= 0.55;
-    } else if (focus === 'beat') {
-      // Beat Rhythm Focus: explosive radial shockwaves, chromatic flashes, transient punch
-      beat = Math.min(3.5, beat * 3.2 + (energy > 0.3 ? 0.45 : 0.2));
-      bass *= 0.55;
-      mid *= 0.45;
-      treble *= 0.45;
     }
 
     const audioReactivity = (config.audioReactivity ?? 1.4) * motionIntensity;
     const intensity = (config.intensity ?? 1.2) * motionIntensity;
     const complexity = config.complexity ?? 3.0;
+
+    // Incorporate mapping engine modulation targets if present
+    const targetDeform = ctx.targets?.deformation ?? 1.0;
+    const targetPulse = ctx.targets?.scalePulse ?? 1.0;
+    const targetGlow = ctx.targets?.glowIntensity ?? 1.0;
+
+    // Audio Band Emphasis Focus Filtering: dramatic sculpting per selected band
+    const focus = config.audioBandFocus || 'all';
+    let bass = rawBass * targetDeform * motionIntensity;
+    let mid = rawMid * motionIntensity;
+    let treble = rawTreble * (1.0 + targetGlow * 0.35) * motionIntensity;
+    let beat = rawBeat * targetPulse * motionIntensity;
+    let energy = rawEnergy * motionIntensity;
+
+    if (focus === 'bass') {
+      // Deep Bass Focus: massive low-frequency displacement, suppresses highs
+      bass = Math.min(3.5, bass * 2.8 + 0.2);
+      mid *= 0.4;
+      treble *= 0.25;
+      beat *= 0.8;
+    } else if (focus === 'mid') {
+      // Mid Melodic Focus: harmonic swirls, kaleidoscopic twists, fluid domain currents
+      mid = Math.min(3.5, mid * 2.8 + 0.25);
+      bass *= 0.4;
+      treble *= 0.35;
+      beat *= 0.7;
+    } else if (focus === 'treble') {
+      // Treble Shimmer Focus: radiant light rays, electric sparks, crisp caustics
+      treble = Math.min(3.5, treble * 3.0 + 0.25);
+      bass *= 0.3;
+      mid *= 0.4;
+      beat *= 0.6;
+    } else if (focus === 'beat') {
+      // Beat Rhythm Focus: explosive radial shockwaves, chromatic flashes, transient punch
+      beat = Math.min(3.8, beat * 3.4 + (energy > 0.2 ? 0.35 : 0.15));
+      bass *= 0.6;
+      mid *= 0.5;
+      treble *= 0.5;
+    }
 
     // Apply uniforms
     const u = this.material.uniforms;
@@ -289,13 +313,24 @@ export class ShaderLibraryScene implements IVisualScene {
       this.mesh.scale.set(baseScale, baseScale, baseScale);
     } else {
       // Planar layouts: tilt, depth parallax and responsive motion sway
-      this.mesh.rotation.x = -Math.PI * 0.08 * (1.0 + camReaction * 0.6);
-      this.mesh.rotation.y = Math.sin(this.time * 0.3) * 0.12 * camReaction;
-      this.mesh.rotation.z = Math.sin(this.time * 0.2) * 0.06 * (1.0 + ctx.targets.rotation * 0.5);
-      this.mesh.position.z = (depthParallax - 1.0) * 1.4;
-      this.mesh.position.x = Math.sin(this.time * 0.6) * 0.18 * camReaction;
-      this.mesh.position.y = Math.cos(this.time * 0.5) * 0.14 * camReaction;
-      const baseScale = 1.0 + (beat * 0.1 * motionDistortion) + focusBassScale + focusBeatScale;
+      const isMandala = config.activeTemplate === 'crystal-mandala' || config.activeTemplate?.includes('crystal');
+      if (isMandala) {
+        // 3D Sacred Crystal Mandala: dynamic 3D camera sway, depth extrusion, and audio-reactive tilt
+        this.mesh.rotation.x = -Math.PI * 0.04 * camReaction + Math.sin(this.time * 0.35) * 0.08 * camReaction;
+        this.mesh.rotation.y = Math.sin(this.time * 0.28) * 0.14 * camReaction;
+        this.mesh.rotation.z = Math.sin(this.time * 0.18) * 0.05 * (1.0 + ctx.targets.rotation * 0.4);
+        this.mesh.position.z = (depthParallax - 1.0) * 1.5;
+        this.mesh.position.x = Math.sin(this.time * 0.45) * 0.12 * camReaction;
+        this.mesh.position.y = Math.cos(this.time * 0.35) * 0.10 * camReaction;
+      } else {
+        this.mesh.rotation.x = -Math.PI * 0.05 * camReaction;
+        this.mesh.rotation.y = Math.sin(this.time * 0.3) * 0.08 * camReaction;
+        this.mesh.rotation.z = Math.sin(this.time * 0.2) * 0.04 * (1.0 + ctx.targets.rotation * 0.5);
+        this.mesh.position.z = (depthParallax - 1.0) * 1.4;
+        this.mesh.position.x = Math.sin(this.time * 0.6) * 0.18 * camReaction;
+        this.mesh.position.y = Math.cos(this.time * 0.5) * 0.14 * camReaction;
+      }
+      const baseScale = 1.0 + (beat * 0.20 + bass * 0.12) * motionDistortion + focusBassScale + focusBeatScale;
       this.mesh.scale.set(baseScale, baseScale, baseScale);
     }
   }

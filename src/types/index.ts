@@ -9,7 +9,8 @@ export type WorldId =
   | 'minimal'
   | 'chromatic'
   | 'audio-dna'
-  | 'shader-library';
+  | 'shader-library'
+  | (string & {});
 
 export type AudioSignal = 'bass' | 'mid' | 'treble' | 'energy' | 'beat' | 'onset';
 
@@ -81,6 +82,7 @@ export const DEFAULT_LIGHTING_CONFIG: ThreePointLightingConfig = {
 };
 
 export type ShaderTemplateId =
+  | 'crystal-mandala'
   | 'pulse'
   | 'flow'
   | 'geometric'
@@ -117,6 +119,46 @@ export const DEFAULT_SHADER_TEMPLATE_CONFIG: ShaderTemplateConfig = {
   accentColor: '#f43f5e',
 };
 
+export interface CameraDirectorConfig {
+  enabled: boolean;
+  style: 'cinematic-cuts' | 'kinetic-zoom' | 'spiral-dive' | 'bullet-time' | 'wide-orbit' | 'dynamic-flow';
+  cutFrequency: 'on-beat' | 'every-4-beats' | 'every-8-beats' | 'on-drop' | 'gentle-blend';
+  shakeIntensity: number;   // 0.0 .. 2.0 (kick transient shake)
+  fovReactivity: number;    // 0.0 .. 2.0 (FOV kinetic pulse on drops)
+  rollAngle: number;        // 0 .. 45 degrees (Dutch angle tilts)
+}
+
+export const DEFAULT_CAMERA_DIRECTOR_CONFIG: CameraDirectorConfig = {
+  enabled: false,
+  style: 'cinematic-cuts',
+  cutFrequency: 'every-8-beats',
+  shakeIntensity: 0.8,
+  fovReactivity: 1.0,
+  rollAngle: 12,
+};
+
+export type SkyboxPreset = 'void' | 'deep-space' | 'cyber-grid' | 'sunset-nebula' | 'aurora-borealis';
+
+export interface EnvironmentConfig {
+  type: 'preset' | 'equirectangular-skybox' | 'video-backdrop' | 'solid';
+  preset: SkyboxPreset;
+  customSkyboxUrl?: string;
+  customVideoUrl?: string;
+  exposure: number;          // 0.1 .. 3.0
+  blur: number;              // 0.0 .. 1.0
+  rotationSpeed: number;     // 0.0 .. 2.0
+  audioReactiveDimming: boolean;
+}
+
+export const DEFAULT_ENVIRONMENT_CONFIG: EnvironmentConfig = {
+  type: 'preset',
+  preset: 'deep-space',
+  exposure: 1.0,
+  blur: 0.0,
+  rotationSpeed: 0.3,
+  audioReactiveDimming: true,
+};
+
 export interface SceneConfig {
   worldId: WorldId;
   cameraFov: number;
@@ -132,6 +174,8 @@ export interface SceneConfig {
   ior: number;
   lighting?: ThreePointLightingConfig;
   shaderTemplate?: ShaderTemplateConfig;
+  cameraDirector?: CameraDirectorConfig;
+  environment?: EnvironmentConfig;
 }
 
 export interface AudioSensitivities {
@@ -160,16 +204,32 @@ export interface EffectsConfig {
   mist: number;                 // 0.0 .. 1.0
 }
 
+export interface LyricCard {
+  id: string;
+  time: number;          // timestamp in seconds
+  duration: number;      // duration in seconds
+  text: string;          // main lyric line
+  secondaryText?: string;// background or translation line
+}
+
 export interface TextOverlayConfig {
   artist: string;
   songTitle: string;
   customText: string;
-  font: 'Space Grotesk' | 'Plus Jakarta Sans' | 'Cinzel' | 'monospace';
+  font: 'Space Grotesk' | 'Plus Jakarta Sans' | 'Cinzel' | 'monospace' | 'Syne' | 'Cabinet Grotesk';
   size: number;
-  position: 'bottom-left' | 'bottom-center' | 'top-left' | 'center' | 'minimal-bottom';
+  position: 'bottom-left' | 'bottom-center' | 'top-left' | 'center' | 'minimal-bottom' | 'kinetic-3d' | 'top-center';
   opacity: number;
-  animation: 'none' | 'fade-pulse' | 'beat-pop' | 'subtle-drift';
+  animation: 'none' | 'fade-pulse' | 'beat-pop' | 'subtle-drift' | 'kinetic-glitch' | '3d-floating-cards' | 'neon-glow';
   showWatermark: boolean;
+  watermarkText?: string;
+  watermarkPosition?: 'top-right' | 'bottom-right' | 'top-left' | 'bottom-left';
+  depthPerspective?: number; // 0..100 for 3D depth rotation
+  enableLyrics?: boolean;
+  lyrics?: LyricCard[];
+  activeLyricStyle?: '3d-card' | 'kinetic-karaoke' | 'minimal-subtitle' | 'cyber-capsule';
+  lyricColor?: string;
+  lyricHighlightColor?: string;
 }
 
 export interface ExportConfig {
@@ -178,6 +238,7 @@ export interface ExportConfig {
   fps: 24 | 30 | 60;
   format: 'mp4' | 'webm';
   durationSec: number;
+  exportMode?: 'realtime' | 'offline-deterministic';
 }
 
 export interface TimelineMarker {

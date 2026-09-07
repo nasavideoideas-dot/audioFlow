@@ -11,6 +11,8 @@ import { MinimalStudioScene } from './MinimalStudioScene';
 import { ChromaticFieldScene } from './ChromaticFieldScene';
 import { AudioDNAScene } from './AudioDNAScene';
 import { ShaderLibraryScene } from './ShaderLibraryScene';
+import { ProgrammaticCustomScene } from './ProgrammaticCustomScene';
+import { getProgrammaticWorlds, getProgrammaticWorld } from './programmaticWorldStorage';
 
 export interface WorldMetadata {
   id: WorldId;
@@ -19,6 +21,7 @@ export interface WorldMetadata {
   tagline: string;
   description: string;
   audioSignature: string;
+  isProgrammatic?: boolean;
 }
 
 export const VISUAL_WORLDS: WorldMetadata[] = [
@@ -112,7 +115,47 @@ export const VISUAL_WORLDS: WorldMetadata[] = [
   },
 ];
 
+export function getAllVisualWorlds(): WorldMetadata[] {
+  const progWorlds = getProgrammaticWorlds();
+  const progMetadata: WorldMetadata[] = progWorlds.map((pw) => ({
+    id: pw.id,
+    name: pw.name,
+    category: pw.category,
+    tagline: pw.tagline,
+    description: pw.description,
+    audioSignature: pw.audioSignature,
+    isProgrammatic: true,
+  }));
+  return [...VISUAL_WORLDS, ...progMetadata];
+}
+
+export function findWorldMetadata(worldId: WorldId): WorldMetadata | undefined {
+  const builtIn = VISUAL_WORLDS.find((w) => w.id === worldId);
+  if (builtIn) return builtIn;
+
+  const prog = getProgrammaticWorld(worldId);
+  if (prog) {
+    return {
+      id: prog.id,
+      name: prog.name,
+      category: prog.category,
+      tagline: prog.tagline,
+      description: prog.description,
+      audioSignature: prog.audioSignature,
+      isProgrammatic: true,
+    };
+  }
+  return undefined;
+}
+
 export function createVisualScene(worldId: WorldId): IVisualScene {
+  // 1. Check if this is a custom or starter programmatic world
+  const progWorld = getProgrammaticWorld(worldId);
+  if (progWorld) {
+    return new ProgrammaticCustomScene(progWorld);
+  }
+
+  // 2. Standard Built-in visual scenes
   switch (worldId) {
     case 'liquid':
       return new LiquidSpectrumScene();

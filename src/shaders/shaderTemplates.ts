@@ -1,4 +1,5 @@
 export type ShaderTemplateId =
+  | 'crystal-mandala'
   | 'pulse'
   | 'flow'
   | 'geometric'
@@ -109,6 +110,450 @@ float fbm(vec2 p) {
 `;
 
 export const SHADER_TEMPLATES: ShaderTemplateDefinition[] = [
+  // CRYSTAL SACRED MANDALA TEMPLATE
+  {
+    id: 'crystal-mandala',
+    name: 'Crystal Sacred Mandala',
+    category: 'Sacred Crystal & Geometry',
+    tagline: 'Glowing sacred diamond crystal, concentric celestial rings, radial spectrum rays, and celestial laser.',
+    description: 'Authentic sacred geometric crystal mandala with multi-tier nested diamond facets, concentric orbital rings with celestial tick marks, 360-degree frequency spectrum rays with starlight beads, and a central laser axis.',
+    audioSignature: 'Bass: Core Diamond Surge • Beat: Laser Pulse & Ring Shockwave • Treble: Radial Ray Sparks',
+    geometryType: 'plane',
+    defaultParams: {
+      speed: 1.0,
+      intensity: 1.3,
+      audioReactivity: 1.4,
+      complexity: 3.0,
+      wireframe: false,
+      primaryColor: '#05d9ff',   // Electric Cyan
+      secondaryColor: '#c042ff', // Prismatic Violet
+      accentColor: '#ffc037',    // Radiant Amber Gold
+    },
+    vertexShader: `
+      uniform float uTime;
+      uniform float uBass;
+      uniform float uMid;
+      uniform float uTreble;
+      uniform float uBeat;
+      uniform float uSpeed;
+      uniform float uAudioReactivity;
+      uniform float uMotionIntensity;
+      uniform float uMotionDistortion;
+      uniform float uDepthParallax;
+
+      varying vec2 vUv;
+      varying vec3 vPosition;
+      varying float vDisplacement;
+
+      void main() {
+        vUv = uv;
+        vec3 pos = position;
+
+        // 3D Sacred Diamond Bipyramid vertex displacement in physical space
+        float dAspect = 1.38;
+        float distCenter = length(pos.xy);
+        float diamondDist = (abs(pos.x) * dAspect + abs(pos.y));
+
+        // 3D faceted apex extrusion towards camera
+        float apex = max(0.0, 1.0 - diamondDist / 4.6);
+        apex = pow(apex, 1.25) * (1.6 + uBass * 1.6 * uAudioReactivity + uBeat * 0.9 * uAudioReactivity);
+
+        // 3D concentric ripple rings in physical space
+        float ripple = sin(distCenter * 3.6 - uTime * 2.5 * uSpeed) * (0.15 + uBeat * 0.55 + uBass * 0.35) * smoothstep(1.2, 5.0, distCenter);
+
+        pos.z += (apex + ripple) * uDepthParallax;
+        vDisplacement = pos.z;
+        vPosition = pos;
+
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(pos, 1.0);
+      }
+    `,
+    fragmentShader: `
+      uniform float uTime;
+      uniform float uBass;
+      uniform float uMid;
+      uniform float uTreble;
+      uniform float uBeat;
+      uniform float uEnergy;
+      uniform float uIntensity;
+      uniform float uSpeed;
+      uniform float uAudioReactivity;
+      uniform float uComplexity;
+      uniform float uMotionIntensity;
+      uniform float uMotionDistortion;
+      uniform float uDepthParallax;
+      uniform float uCameraMovement;
+
+      uniform vec3 uPrimaryColor;
+      uniform vec3 uSecondaryColor;
+      uniform vec3 uAccentColor;
+
+      varying vec2 vUv;
+      varying vec3 vPosition;
+      varying float vDisplacement;
+
+      #define PI 3.14159265359
+      #define TWO_PI 6.28318530718
+
+      // 3D Rotation matrices
+      mat3 rotateX(float a) {
+        float c = cos(a);
+        float s = sin(a);
+        return mat3(
+          1.0, 0.0, 0.0,
+          0.0, c, -s,
+          0.0, s, c
+        );
+      }
+
+      mat3 rotateY(float a) {
+        float c = cos(a);
+        float s = sin(a);
+        return mat3(
+          c, 0.0, s,
+          0.0, 1.0, 0.0,
+          -s, 0.0, c
+        );
+      }
+
+      mat3 rotateZ(float a) {
+        float c = cos(a);
+        float s = sin(a);
+        return mat3(
+          c, -s, 0.0,
+          s, c, 0.0,
+          0.0, 0.0, 1.0
+        );
+      }
+
+      // Hash function
+      float hash(vec2 p) {
+        p = fract(p * vec2(123.34, 456.21));
+        p += dot(p, p + 45.32);
+        return fract(p.x * p.y);
+      }
+
+      // 3D Signed Distance Function for Sacred Octahedral Crystal Gem
+      float sdCrystal(vec3 p, float scale) {
+        vec3 q = abs(p);
+        // Elongate vertically (y*0.72) to match tall sacred crystal proportion
+        return (q.x + q.y * 0.72 + q.z - scale) * 0.57735;
+      }
+
+      // 3D Distance to line segment in space
+      float distToSegment3D(vec3 p, vec3 a, vec3 b) {
+        vec3 pa = p - a;
+        vec3 ba = b - a;
+        float h = clamp(dot(pa, ba) / dot(ba, ba), 0.0, 1.0);
+        return length(pa - ba * h);
+      }
+
+      // Calculate 3D normal of the crystal
+      vec3 calcCrystalNormal(vec3 p, float scale) {
+        float eps = 0.003;
+        float d = sdCrystal(p, scale);
+        vec3 n = vec3(
+          sdCrystal(p + vec3(eps, 0.0, 0.0), scale) - d,
+          sdCrystal(p + vec3(0.0, eps, 0.0), scale) - d,
+          sdCrystal(p + vec3(0.0, 0.0, eps), scale) - d
+        );
+        return normalize(n);
+      }
+
+      void main() {
+        vec2 uv = vUv * 2.0 - 1.0;
+        float r2d = length(uv);
+        float angle2d = atan(uv.y, uv.x);
+
+        float time = uTime * uSpeed * 0.8;
+        float react = uAudioReactivity;
+        float bassSurge = uBass * (0.85 + react * 0.65);
+        float beatPulse = uBeat * (1.4 + react * 0.8);
+        float midWave = uMid * (0.75 + react * 0.5);
+        float trebleSparkle = uTreble * (1.2 + react * 0.8);
+
+        // Palette setup
+        vec3 colCyan = mix(vec3(0.05, 0.88, 1.0), uPrimaryColor, 0.35);
+        vec3 colSapphire = mix(vec3(0.12, 0.42, 0.98), uPrimaryColor, 0.25);
+        vec3 colViolet = mix(vec3(0.72, 0.25, 0.96), uSecondaryColor, 0.40);
+        vec3 colMagenta = mix(vec3(0.95, 0.28, 0.72), uSecondaryColor, 0.30);
+        vec3 colGold = mix(vec3(1.0, 0.76, 0.22), uAccentColor, 0.40);
+        vec3 colWhite = vec3(1.0, 0.98, 0.95);
+
+        vec3 col = vec3(0.006, 0.010, 0.022);
+
+        // ----------------------------------------------------
+        // 1. 3D CAMERA & RAY SETUP WITH PERSPECTIVE PARALLAX
+        // ----------------------------------------------------
+        // Dynamic 3D gyroscopic tilt reacting to audio and motion settings
+        float camPitch = (cos(time * 0.35) * 0.22 + (uBass - 0.4) * 0.28) * uCameraMovement * uDepthParallax;
+        float camYaw = (sin(time * 0.45) * 0.28 + (uMid - 0.4) * 0.32) * uCameraMovement * uDepthParallax;
+        float camRoll = sin(time * 0.25) * 0.08 * uCameraMovement;
+
+        mat3 rotMat = rotateZ(camRoll) * rotateX(camPitch) * rotateY(camYaw);
+
+        vec3 ro = vec3(0.0, 0.0, 3.2);
+        vec3 rd = normalize(vec3(uv * 1.05, -1.8));
+
+        // Apply camera rotation
+        ro = rotMat * ro;
+        rd = rotMat * rd;
+
+        // ----------------------------------------------------
+        // 2. DEEP 3D COSMIC STARFIELD WITH MULTI-PLANE PARALLAX
+        // ----------------------------------------------------
+        float aura = exp(-r2d * 2.1) * (0.35 + uEnergy * 0.45 + bassSurge * 0.3);
+        col += mix(colSapphire, colViolet, 0.5) * aura * 0.55;
+
+        // 3D Parallax Starfield at different depths Z
+        for (int layer = 0; layer < 3; layer++) {
+          float layerDepth = 2.5 + float(layer) * 1.5;
+          vec3 starRayPos = ro + rd * layerDepth;
+          vec2 starGrid = starRayPos.xy * (18.0 + float(layer) * 8.0);
+          vec2 starId = floor(starGrid);
+          vec2 starF = fract(starGrid) - 0.5;
+          float starRand = hash(starId + float(layer) * 31.7);
+
+          if (starRand > 0.62) {
+            vec2 starOffset = vec2(sin(starRand * 6.28 + time * 1.5), cos(starRand * 6.28 + time * 1.5)) * 0.16;
+            float starDist = length(starF - starOffset);
+            float starTwinkle = sin(time * 3.5 + starRand * 20.0) * 0.5 + 0.5;
+            float starBright = (0.012 / max(starDist, 0.007)) * (starTwinkle * 0.65 + trebleSparkle * 0.8 + beatPulse * 0.5);
+            vec3 starColor = mix(colCyan, colGold, fract(starRand * 7.7));
+            col += starColor * starBright * smoothstep(1.3, 0.2, r2d) * (0.6 / (1.0 + float(layer) * 0.5));
+          }
+        }
+
+        // ----------------------------------------------------
+        // 3. 3D RAYMARCHING: SACRED FACETED OCTAHEDRON GEM
+        // ----------------------------------------------------
+        float crystalScale = 0.78 + bassSurge * 0.35 + beatPulse * 0.28;
+        float t = 0.0;
+        float hitDist = -1.0;
+        vec3 hitPos = vec3(0.0);
+
+        for (int i = 0; i < 48; i++) {
+          vec3 p = ro + rd * t;
+          float d = sdCrystal(p, crystalScale);
+          if (d < 0.002) {
+            hitDist = t;
+            hitPos = p;
+            break;
+          }
+          t += d * 0.75;
+          if (t > 6.0) break;
+        }
+
+        // ----------------------------------------------------
+        // 4. 3D LIGHTING, FACET NORMALS, FRESNEL & SPECULAR
+        // ----------------------------------------------------
+        if (hitDist > 0.0) {
+          vec3 N = calcCrystalNormal(hitPos, crystalScale);
+          vec3 V = -rd;
+
+          // 3D Directional lights
+          vec3 L1 = normalize(vec3(0.8, 1.2, 1.5));
+          vec3 L2 = normalize(vec3(-0.9, -0.6, 1.0));
+          vec3 L3 = normalize(vec3(0.0, 1.8, -0.5)); // Rim light
+
+          // Diffuse illumination on 3D facets
+          float diff1 = max(dot(N, L1), 0.0);
+          float diff2 = max(dot(N, L2), 0.0);
+
+          // Specular highlights (Blinn-Phong) across 3D facet planes
+          vec3 H1 = normalize(L1 + V);
+          float spec1 = pow(max(dot(N, H1), 0.0), 36.0) * (1.2 + beatPulse * 2.2 + bassSurge * 0.8);
+
+          vec3 H2 = normalize(L2 + V);
+          float spec2 = pow(max(dot(N, H2), 0.0), 28.0) * (0.8 + midWave * 1.2 + trebleSparkle * 0.8);
+
+          // 3D Fresnel rim edge glow
+          float fresnel = pow(1.0 - max(dot(N, V), 0.0), 2.4);
+
+          // Facet Ridge Detection (where facet planes intersect)
+          vec3 absN = abs(N);
+          float ridge = 1.0 - max(max(absN.x, absN.y), absN.z);
+          ridge = pow(clamp(ridge * 2.5, 0.0, 1.0), 3.0);
+
+          // Internal Caustic Refraction
+          float caustics = sin((hitPos.x + hitPos.y + hitPos.z) * 16.0 + time * 2.0);
+          caustics = pow(abs(caustics), 4.0) * 0.45 * (1.0 + midWave * 1.5);
+
+          // Composite 3D gem lighting
+          vec3 gemCol = mix(colSapphire, colViolet, diff1 * 0.6 + 0.2);
+          gemCol += colCyan * diff2 * 0.45;
+          gemCol += colCyan * fresnel * (1.5 + beatPulse * 1.2);
+          gemCol += colWhite * (spec1 + spec2) * 1.4;
+          gemCol += colCyan * ridge * 1.8 * (1.0 + trebleSparkle * 1.2);
+          gemCol += mix(colGold, colCyan, caustics) * (0.3 + caustics);
+
+          col += gemCol * (0.85 + beatPulse * 1.2 + bassSurge * 0.6);
+        } else {
+          // Volumetric outer crystal glow if ray passes close
+          vec3 pClosest = ro + rd * clamp(-dot(ro, rd), 0.0, 4.0);
+          float dClose = sdCrystal(pClosest, crystalScale);
+          float gemHalo = exp(-dClose * 10.0) * 0.45;
+          col += colCyan * gemHalo * (1.0 + beatPulse * 1.2 + bassSurge * 0.7);
+        }
+
+        // ----------------------------------------------------
+        // 5. 3D SACRED FACET WIREFRAME SKELETON
+        // ----------------------------------------------------
+        float yOuter = 1.22 + bassSurge * 0.35 + beatPulse * 0.25;
+        float xOuter = yOuter / 1.38;
+        float zOuter = xOuter;
+
+        // 3D diamond vertices
+        vec3 vTop = vec3(0.0, yOuter, 0.0);
+        vec3 vBottom = vec3(0.0, -yOuter, 0.0);
+        vec3 vEast = vec3(xOuter, 0.0, 0.0);
+        vec3 vWest = vec3(-xOuter, 0.0, 0.0);
+        vec3 vNorth = vec3(0.0, 0.0, zOuter);
+        vec3 vSouth = vec3(0.0, 0.0, -zOuter);
+
+        // Closest point along ray to wireframe
+        vec3 pMid3D = ro + rd * 2.8;
+        float w1 = distToSegment3D(pMid3D, vTop, vEast);
+        float w2 = distToSegment3D(pMid3D, vTop, vWest);
+        float w3 = distToSegment3D(pMid3D, vTop, vNorth);
+        float w4 = distToSegment3D(pMid3D, vTop, vSouth);
+        float w5 = distToSegment3D(pMid3D, vBottom, vEast);
+        float w6 = distToSegment3D(pMid3D, vBottom, vWest);
+        float w7 = distToSegment3D(pMid3D, vBottom, vNorth);
+        float w8 = distToSegment3D(pMid3D, vBottom, vSouth);
+        float wEq1 = distToSegment3D(pMid3D, vEast, vNorth);
+        float wEq2 = distToSegment3D(pMid3D, vNorth, vWest);
+        float wEq3 = distToSegment3D(pMid3D, vWest, vSouth);
+        float wEq4 = distToSegment3D(pMid3D, vSouth, vEast);
+
+        float minWire = min(min(min(w1, w2), min(w3, w4)), min(min(w5, w6), min(w7, w8)));
+        float minEq = min(min(wEq1, wEq2), min(wEq3, wEq4));
+        minWire = min(minWire, minEq);
+
+        float wireGlow = exp(-minWire * 35.0);
+        float wireCore = exp(-minWire * 120.0);
+        col += colCyan * wireGlow * (0.8 + midWave * 1.4 + beatPulse * 1.2);
+        col += colWhite * wireCore * (1.4 + beatPulse * 2.8 + bassSurge * 1.5);
+
+        // ----------------------------------------------------
+        // 6. 3D TILTED CELESTIAL ORBITAL GIMBAL RINGS
+        // ----------------------------------------------------
+        // Ring 1: Tilted 3D orbital plane (passing in front and behind crystal)
+        float rRing1 = 0.52 + bassSurge * 0.28 + beatPulse * 0.15;
+        mat3 ring1Rot = rotateX(0.48) * rotateY(time * 0.2);
+        vec3 pRing1 = ring1Rot * pMid3D;
+        float distTorus1 = length(vec2(length(pRing1.xz) - rRing1, pRing1.y));
+        float ring1Glow = exp(-distTorus1 * 40.0) * 0.65;
+        float ring1Core = exp(-distTorus1 * 140.0) * 1.5;
+        // Depth-based lighting: front of ring is brighter, back is softer
+        float depthMod1 = smoothstep(-0.8, 0.8, pRing1.z);
+        col += mix(colCyan, colGold, 0.4) * (ring1Glow + ring1Core) * (0.7 + depthMod1 * 0.6) * (1.0 + beatPulse * 0.8);
+
+        // Ring 2: Equatorial Celestial Ring with 3D Tick Marks
+        float rRing2 = 0.88 + bassSurge * 0.32 + beatPulse * 0.20;
+        float distRing2 = abs(length(pMid3D.xz) - rRing2) + abs(pMid3D.y) * 1.8;
+        float ring2Angle = atan(pMid3D.z, pMid3D.x);
+        float ring2Ticks = pow(abs(sin(ring2Angle * 48.0)), 12.0) * smoothstep(0.05, 0.0, distRing2);
+        float ring2Line = exp(-distRing2 * 45.0);
+        col += colCyan * ring2Line * (1.0 + beatPulse * 1.4 + bassSurge * 0.8);
+        col += colWhite * ring2Ticks * (1.8 + beatPulse * 2.2);
+
+        // Ring 3: Outer Counter-Tilted Celestial Horizon
+        float rRing3 = 1.20 + beatPulse * 0.35 + bassSurge * 0.22;
+        mat3 ring3Rot = rotateX(-0.42) * rotateZ(time * 0.15);
+        vec3 pRing3 = ring3Rot * pMid3D;
+        float distTorus3 = length(vec2(length(pRing3.xz) - rRing3, pRing3.y));
+        float ring3Glow = exp(-distTorus3 * 35.0) * 0.45;
+        col += mix(colSapphire, colViolet, 0.6) * ring3Glow * (1.0 + bassSurge * 1.4 + beatPulse * 0.8);
+
+        // 3D Expanding Shockwave Ring on every beat
+        float expandWave = mod(time * 0.8, 2.2);
+        float shockDist = abs(length(pMid3D.xz) - (0.4 + beatPulse * 1.5)) + abs(pMid3D.y) * 2.0;
+        float shockWave = exp(-shockDist * 22.0) * (beatPulse * 2.2 + 0.08);
+        col += mix(colViolet, colCyan, beatPulse) * shockWave;
+
+        // ----------------------------------------------------
+        // 7. 3D RADIAL FREQUENCY SPECTRUM CORONA
+        // ----------------------------------------------------
+        float numBars = 128.0;
+        float rRay = length(pMid3D.xz);
+        float rayAngle = atan(pMid3D.z, pMid3D.x) + PI;
+        float barIdx = floor(rayAngle * (numBars / TWO_PI));
+        float barFrac = fract(rayAngle * (numBars / TWO_PI)) - 0.5;
+        float barMask = smoothstep(0.40, 0.08, abs(barFrac));
+
+        float barNoise = hash(vec2(barIdx, 13.37));
+        float barHarmonic = sin(barIdx * 0.2) * 0.5 + 0.5;
+        float poleWeight = pow(abs(cos(rayAngle * 2.0)), 2.5);
+
+        float rayBase = 0.90 + bassSurge * 0.15;
+        float rayHeight = 0.12 + 0.18 * barNoise + 0.10 * barHarmonic;
+        rayHeight += bassSurge * 0.55 * poleWeight;
+        rayHeight += trebleSparkle * 0.65 * barNoise;
+        rayHeight += beatPulse * 0.45;
+        float rayTip = rayBase + rayHeight;
+
+        // 3D Disk falloff in Y
+        float yDisk = exp(-abs(pMid3D.y) * 18.0);
+        float inRay = smoothstep(rayBase - 0.02, rayBase + 0.01, rRay) * smoothstep(rayTip + 0.02, rayTip, rRay) * barMask * yDisk;
+        float rayT = clamp((rRay - rayBase) / max(rayHeight, 0.001), 0.0, 1.0);
+        vec3 rayCol = mix(colCyan, colViolet, rayT);
+        col += rayCol * inRay * (1.4 + trebleSparkle * 1.2 + beatPulse * 0.8);
+
+        // Tip Beads floating in 3D space
+        float beadDist = length(vec3(rRay - rayTip, pMid3D.y * 1.5, barFrac * (TWO_PI / numBars) * rRay));
+        float tipBead = exp(-beadDist * 65.0) * barMask;
+        vec3 beadCol = mix(colGold, colWhite, barNoise);
+        col += beadCol * tipBead * (1.6 + beatPulse * 2.4);
+
+        // ----------------------------------------------------
+        // 8. 3D VOLUMETRIC LASER AXIS & CENTRAL GOLDEN CORE
+        // ----------------------------------------------------
+        // Cylindrical 3D laser along Y axis (radius from Y axis: length(p.xz))
+        float laserDist = length(pMid3D.xz);
+        float laserFalloff = smoothstep(2.2, 0.0, abs(pMid3D.y));
+        float laserGlow = exp(-laserDist * 28.0) * laserFalloff * 0.8;
+        float laserCore = exp(-laserDist * 160.0) * laserFalloff * 2.2;
+        col += mix(colCyan, colViolet, abs(pMid3D.y) * 0.4) * laserGlow * (1.0 + beatPulse * 1.5);
+        col += colWhite * laserCore * (1.3 + beatPulse * 2.5 + bassSurge * 1.2);
+
+        // Horizontal Celestial Meridian Beam
+        float horizDist = length(vec2(pMid3D.y, pMid3D.z));
+        float horizFalloff = smoothstep(2.0, 0.0, abs(pMid3D.x));
+        float horizGlow = exp(-horizDist * 32.0) * horizFalloff * 0.6;
+        float horizCore = exp(-horizDist * 180.0) * horizFalloff * 1.8;
+        col += mix(colGold, colCyan, abs(pMid3D.x) * 0.5) * horizGlow * (1.0 + bassSurge * 1.5);
+        col += colWhite * horizCore * (1.2 + beatPulse * 2.2 + bassSurge * 1.4);
+
+        // Glowing 3D Golden Sun Core at the exact center
+        float dist3DCenter = length(pMid3D);
+        float sunCore = exp(-dist3DCenter * (15.0 - bassSurge * 3.5)) * (2.5 + beatPulse * 4.2 + bassSurge * 3.5);
+        float sunGlow = exp(-dist3DCenter * 3.8) * (1.2 + bassSurge * 2.2 + beatPulse * 1.8);
+        col += colGold * sunGlow;
+        col += colWhite * sunCore;
+
+        // Apex Star Flares at top and bottom 3D crystal tips
+        float dTop = length(pMid3D - vTop);
+        float dBot = length(pMid3D - vBottom);
+        float tipFlares = (exp(-dTop * 18.0) + exp(-dBot * 18.0)) * (1.2 + beatPulse * 2.0);
+        float tipCores = (exp(-dTop * 80.0) + exp(-dBot * 80.0)) * (2.5 + beatPulse * 3.0);
+        col += colCyan * tipFlares;
+        col += colWhite * tipCores;
+
+        // ----------------------------------------------------
+        // 9. VIGNETTE & INTENSITY MODULATION
+        // ----------------------------------------------------
+        float edgeFade = smoothstep(1.35, 0.95, r2d);
+        col *= edgeFade;
+
+        col *= uIntensity * (0.95 + uMotionIntensity * 0.35);
+        // Soft tonemapping
+        col = col / (1.0 + col * 0.14);
+
+        gl_FragColor = vec4(col, 1.0);
+      }
+    `,
+  },
   // 1. PULSE TEMPLATE
   {
     id: 'pulse',
@@ -801,6 +1246,9 @@ export const SHADER_TEMPLATES: ShaderTemplateDefinition[] = [
     `,
   },
 ];
+
+export const CRYSTAL_MANDALA_VERTEX_SHADER = SHADER_TEMPLATES[0].vertexShader;
+export const CRYSTAL_MANDALA_FRAGMENT_SHADER = SHADER_TEMPLATES[0].fragmentShader;
 
 export const DEFAULT_CUSTOM_VERTEX_SHADER = `uniform float uTime;
 uniform float uBass;

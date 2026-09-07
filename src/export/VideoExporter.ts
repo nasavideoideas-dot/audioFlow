@@ -21,9 +21,12 @@ export interface VideoExportOptions {
   width: number;
   height: number;
   format?: 'mp4' | 'webm';
+  exportMode?: 'realtime' | 'offline-deterministic';
   audioStream?: MediaStream | null;
   textConfig?: TextOverlayConfig;
   getBeatPulse?: () => number;
+  getCurrentTime?: () => number;
+  renderOfflineFrame?: (time: number, delta: number) => Promise<void> | void;
   onProgress: (progress: ExportProgress) => void;
 }
 
@@ -76,10 +79,16 @@ export function renderTextOverlayToCanvas(
   width: number,
   height: number,
   config?: TextOverlayConfig,
-  beatPulse = 0
+  beatPulse = 0,
+  currentTime = 0
 ): void {
   if (!config) return;
-  const hasContent = !!(config.songTitle?.trim() || config.artist?.trim() || config.customText?.trim());
+  const hasContent = !!(
+    config.songTitle?.trim() ||
+    config.artist?.trim() ||
+    config.customText?.trim() ||
+    (config.enableLyrics && config.lyrics && config.lyrics.length > 0)
+  );
   if (!hasContent) return;
 
   ctx.save();
@@ -99,9 +108,14 @@ export function renderTextOverlayToCanvas(
   if (config.font === 'Space Grotesk') fontName = 'Space Grotesk, sans-serif';
   else if (config.font === 'Cinzel') fontName = 'Cinzel, Georgia, serif';
   else if (config.font === 'monospace') fontName = 'monospace';
+  else if (config.font === 'Syne') fontName = 'Syne, sans-serif';
+  else if (config.font === 'Cabinet Grotesk') fontName = 'Cabinet Grotesk, sans-serif';
 
   // Beat pop scaling
-  const scale = config.animation === 'beat-pop' ? 1.0 + beatPulse * 0.08 : 1.0;
+  let scale = config.animation === 'beat-pop' ? 1.0 + beatPulse * 0.08 : 1.0;
+  if (config.animation === '3d-floating-cards') {
+    scale = 1.0 + Math.sin(currentTime * 2) * 0.03 + beatPulse * 0.04;
+  }
 
   // Margin
   const marginX = width * 0.055;
@@ -122,7 +136,13 @@ export function renderTextOverlayToCanvas(
       y = marginY + baseSize;
       textAlign = 'left';
       break;
+    case 'top-center':
+      x = width / 2;
+      y = marginY + baseSize;
+      textAlign = 'center';
+      break;
     case 'center':
+    case 'kinetic-3d':
       x = width / 2;
       y = height / 2;
       textAlign = 'center';
@@ -143,6 +163,14 @@ export function renderTextOverlayToCanvas(
   ctx.textAlign = textAlign;
   ctx.textBaseline = 'bottom';
 
+  // 3D Perspective Tilt Transform
+  if (config.depthPerspective && config.depthPerspective > 0) {
+    const tilt = (config.depthPerspective / 100) * 0.25;
+    ctx.translate(x, y);
+    ctx.transform(1, 0, Math.sin(currentTime * 1.2) * tilt, 1, 0, 0);
+    ctx.translate(-x, -y);
+  }
+
   // Beat scale transform centered on anchor
   if (scale !== 1.0) {
     ctx.translate(x, y);
@@ -150,9 +178,22 @@ export function renderTextOverlayToCanvas(
     ctx.translate(-x, -y);
   }
 
-  // Cinematic text drop shadow
-  ctx.shadowColor = 'rgba(0, 0, 0, 0.9)';
-  ctx.shadowBlur = 14 * scaleRatio;
+  // Glitch jitter effect
+  if (config.animation === 'kinetic-glitch' && beatPulse > 0.7) {
+    const jitterX = (Math.random() - 0.5) * 8 * scaleRatio;
+    const jitterY = (Math.random() - 0.5) * 4 * scaleRatio;
+    x += jitterX;
+    y += jitterY;
+  }
+
+  // Cinematic text drop shadow & neon glow
+  if (config.animation === 'neon-glow') {
+    ctx.shadowColor = 'rgba(99, 102, 241, 0.95)';
+    ctx.shadowBlur = 24 * scaleRatio * (1 + beatPulse * 0.5);
+  } else {
+    ctx.shadowColor = 'rgba(0, 0, 0, 0.9)';
+    ctx.shadowBlur = 14 * scaleRatio;
+  }
   ctx.shadowOffsetX = 0;
   ctx.shadowOffsetY = 2 * scaleRatio;
 
@@ -160,7 +201,7 @@ export function renderTextOverlayToCanvas(
   const artistSize = Math.round(baseSize * 0.55);
   const customSize = Math.round(baseSize * 0.35);
 
-  if (config.position === 'top-left') {
+  if (config.position === 'top-left' || config.position === 'top-center') {
     if (config.songTitle) {
       ctx.font = `700 ${titleSize}px "${fontName}"`;
       ctx.fillStyle = '#ffffff';
@@ -183,12 +224,24 @@ export function renderTextOverlayToCanvas(
     ctx.fillStyle = '#ffffff';
     const titleText = [config.artist, config.songTitle].filter(Boolean).join(' — ');
     ctx.fillText(titleText, x, y);
-
-    if (config.showWatermark) {
-      ctx.textAlign = 'right';
+  } else if (config.position === 'center' || config.position === 'kinetic-3d') {
+    let curY = y - baseSize * 0.5;
+    if (config.songTitle) {
+      ctx.font = `800 ${titleSize * 1.3}px "${fontName}"`;
+      ctx.fillStyle = '#ffffff';
+      ctx.fillText(config.songTitle, x, curY);
+      curY += titleSize * 1.2;
+    }
+    if (config.artist) {
+      ctx.font = `600 ${artistSize * 1.1}px "${fontName}"`;
+      ctx.fillStyle = '#c7d2fe';
+      ctx.fillText(config.artist, x, curY);
+      curY += artistSize * 1.2;
+    }
+    if (config.customText) {
       ctx.font = `500 ${customSize}px monospace`;
-      ctx.fillStyle = '#71717a';
-      ctx.fillText('RENDERED WITH AUDIOFLOW', width - marginX, y);
+      ctx.fillStyle = '#94a3b8';
+      ctx.fillText(config.customText.toUpperCase(), x, curY);
     }
   } else {
     // Bottom stack
@@ -209,6 +262,79 @@ export function renderTextOverlayToCanvas(
       ctx.font = `700 ${titleSize}px "${fontName}"`;
       ctx.fillStyle = '#ffffff';
       ctx.fillText(config.songTitle, x, curY);
+    }
+  }
+
+  // Watermark Rendering
+  if (config.showWatermark) {
+    const wmText = config.watermarkText || 'RENDERED WITH AUDIOFLOW';
+    const wmPos = config.watermarkPosition || 'bottom-right';
+    let wmX = width - marginX;
+    let wmY = height - marginY * 0.75;
+    let wmAlign: CanvasTextAlign = 'right';
+
+    if (wmPos === 'top-right') {
+      wmX = width - marginX;
+      wmY = marginY + customSize;
+      wmAlign = 'right';
+    } else if (wmPos === 'top-left') {
+      wmX = marginX;
+      wmY = marginY + customSize;
+      wmAlign = 'left';
+    } else if (wmPos === 'bottom-left') {
+      wmX = marginX;
+      wmY = height - marginY * 0.75;
+      wmAlign = 'left';
+    }
+
+    ctx.textAlign = wmAlign;
+    ctx.textBaseline = 'bottom';
+    ctx.font = `600 ${customSize * 0.85}px monospace`;
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.45)';
+    ctx.fillText(wmText.toUpperCase(), wmX, wmY);
+  }
+
+  // Synchronized Lyric Card Overlay
+  if (config.enableLyrics && config.lyrics && config.lyrics.length > 0) {
+    const activeLyric = config.lyrics.find(
+      (l) => currentTime >= l.time && currentTime < l.time + l.duration
+    );
+
+    if (activeLyric) {
+      const cardW = Math.min(width * 0.8, 680 * scaleRatio);
+      const cardH = 88 * scaleRatio;
+      const cardX = (width - cardW) / 2;
+      const cardY = height - marginY - cardH - 10 * scaleRatio;
+
+      ctx.save();
+      // Glass card background
+      ctx.fillStyle = 'rgba(10, 12, 22, 0.72)';
+      ctx.beginPath();
+      ctx.roundRect(cardX, cardY, cardW, cardH, 14 * scaleRatio);
+      ctx.fill();
+
+      // Glowing border on beat drop
+      ctx.strokeStyle = beatPulse > 0.6 ? 'rgba(99, 102, 241, 0.85)' : 'rgba(255, 255, 255, 0.15)';
+      ctx.lineWidth = 1.5 * scaleRatio;
+      ctx.stroke();
+
+      // Main lyric text
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      const lyricFontSize = Math.max(16, Math.round(22 * scaleRatio));
+      ctx.font = `700 ${lyricFontSize}px "${fontName}"`;
+      ctx.fillStyle = config.lyricHighlightColor || '#ffffff';
+      const textY = activeLyric.secondaryText ? cardY + cardH * 0.38 : cardY + cardH * 0.5;
+      ctx.fillText(activeLyric.text, width / 2, textY);
+
+      // Secondary lyric text
+      if (activeLyric.secondaryText) {
+        const subFontSize = Math.max(12, Math.round(14 * scaleRatio));
+        ctx.font = `500 ${subFontSize}px "${fontName}"`;
+        ctx.fillStyle = 'rgba(203, 213, 225, 0.8)';
+        ctx.fillText(activeLyric.secondaryText, width / 2, cardY + cardH * 0.72);
+      }
+      ctx.restore();
     }
   }
 
@@ -276,48 +402,16 @@ export class VideoExporter {
       const hasText = !!(
         textConfig?.songTitle?.trim() ||
         textConfig?.artist?.trim() ||
-        textConfig?.customText?.trim()
+        textConfig?.customText?.trim() ||
+        (textConfig?.enableLyrics && textConfig?.lyrics && textConfig.lyrics.length > 0)
       );
 
       // Always use a dedicated offscreen composite canvas at exact target resolution.
-      // This guarantees:
-      // 1. Every frame is cleanly wiped before drawing (preventing particle accumulation / whiteout)
-      // 2. Exact resolution match (1080p, 1440p, 4K, 16:9, 9:16, 1:1)
-      // 3. Crisp text overlay compositing if enabled
       this.compositeCanvas = document.createElement('canvas');
       this.compositeCanvas.width = width;
       this.compositeCanvas.height = height;
       const compCtx = this.compositeCanvas.getContext('2d', { alpha: false });
       const streamToCapture: HTMLCanvasElement = this.compositeCanvas;
-
-      const drawLoop = () => {
-        if (!this.isRecording) return;
-        if (compCtx) {
-          try {
-            // 1. Wipe previous frame completely with solid background color
-            compCtx.fillStyle = '#050608';
-            compCtx.fillRect(0, 0, width, height);
-
-            // 2. Draw current WebGL frame cleanly
-            compCtx.drawImage(canvas, 0, 0, width, height);
-
-            // 3. Draw text overlay if configured
-            if (hasText && textConfig) {
-              renderTextOverlayToCanvas(
-                compCtx,
-                width,
-                height,
-                textConfig,
-                getBeatPulse ? getBeatPulse() : 0
-              );
-            }
-          } catch {
-            // Canvas may be in transition
-          }
-        }
-        this.animFrameId = requestAnimationFrame(drawLoop);
-      };
-      this.animFrameId = requestAnimationFrame(drawLoop);
 
       // Capture video stream from the canvas
       let canvasStream: MediaStream;
@@ -351,7 +445,7 @@ export class VideoExporter {
       // Bitrate calculation for crystal-clear quality
       let videoBitrate = 22000000; // 22 Mbps default for 1080p
       if (width >= 3840 || height >= 3840) {
-        videoBitrate = 52000000; // 52 Mbps for 4K
+        videoBitrate = 54000000; // 54 Mbps for 4K
       } else if (width >= 2560 || height >= 2560) {
         videoBitrate = 36000000; // 36 Mbps for 1440p
       }
@@ -382,36 +476,165 @@ export class VideoExporter {
         }
       };
 
-      const startTime = Date.now();
-      this.progressInterval = setInterval(() => {
-        if (!this.isRecording) {
-          if (this.progressInterval) clearInterval(this.progressInterval);
-          return;
-        }
+      this.mediaRecorder.onstop = () => {
+        this.cleanup();
 
-        const elapsedSec = (Date.now() - startTime) / 1000;
-        const progress = Math.min(99, Math.round((elapsedSec / durationSec) * 100));
-        const remaining = Math.max(0, Math.round(durationSec - elapsedSec));
+        const blob = new Blob(this.recordedChunks, { type: selectedMime });
+        const url = URL.createObjectURL(blob);
+        const sizeMb = Math.round((blob.size / (1024 * 1024)) * 100) / 100;
+        const fileExt = selectedMime.includes('mp4') ? 'mp4' : 'webm';
 
         onProgress({
-          progress,
-          currentSec: Math.round(elapsedSec),
+          progress: 100,
+          currentSec: Math.round(durationSec),
           totalSec: Math.round(durationSec),
-          estimatedRemainingSec: remaining,
-          isRendering: true,
-          isComplete: false,
+          estimatedRemainingSec: 0,
+          isRendering: false,
+          isComplete: true,
+          blobUrl: url,
+          fileSizeMb: sizeMb,
           mimeType: selectedMime,
-          fileExtension: selectedMime.includes('mp4') ? 'mp4' : 'webm',
+          fileExtension: fileExt,
         });
 
-        if (elapsedSec >= durationSec) {
-          if (this.progressInterval) {
-            clearInterval(this.progressInterval);
-            this.progressInterval = null;
+        resolve(url);
+      };
+
+      this.mediaRecorder.onerror = (e) => {
+        this.cleanup();
+        reject(e);
+      };
+
+      // Start capturing slices every 100ms
+      this.mediaRecorder.start(100);
+
+      const isOffline = options.exportMode === 'offline-deterministic' && !!options.renderOfflineFrame;
+
+      if (isOffline && options.renderOfflineFrame) {
+        // ========================================================
+        // Deterministic Offline Frame-by-Frame Rendering Pipeline
+        // Bypasses real-time GPU load constraints for 4K exports
+        // ========================================================
+        const totalFrames = Math.ceil(durationSec * fps);
+        const delta = 1 / fps;
+        const framePacingMs = Math.max(10, Math.round(1000 / fps));
+
+        (async () => {
+          for (let f = 0; f < totalFrames; f++) {
+            if (!this.isRecording) break;
+
+            const simTime = f * delta;
+            await options.renderOfflineFrame!(simTime, delta);
+
+            if (compCtx) {
+              compCtx.fillStyle = '#050608';
+              compCtx.fillRect(0, 0, width, height);
+              compCtx.drawImage(canvas, 0, 0, width, height);
+
+              if (hasText && textConfig) {
+                renderTextOverlayToCanvas(
+                  compCtx,
+                  width,
+                  height,
+                  textConfig,
+                  getBeatPulse ? getBeatPulse() : 0,
+                  simTime
+                );
+              }
+            }
+
+            const progress = Math.min(99, Math.round((f / totalFrames) * 100));
+            const currentSec = Math.round(simTime);
+            const remaining = Math.max(0, Math.round(durationSec - simTime));
+
+            onProgress({
+              progress,
+              currentSec,
+              totalSec: Math.round(durationSec),
+              estimatedRemainingSec: remaining,
+              isRendering: true,
+              isComplete: false,
+              mimeType: selectedMime,
+              fileExtension: selectedMime.includes('mp4') ? 'mp4' : 'webm',
+            });
+
+            // Allow the canvas stream and MediaRecorder to capture the rendered frame cleanly
+            await new Promise((r) => setTimeout(r, framePacingMs));
           }
-          this.stopRecording(onProgress, resolve, durationSec, selectedMime);
-        }
-      }, 200);
+
+          if (this.isRecording) {
+            this.stopRecording(onProgress, resolve, durationSec, selectedMime);
+          }
+        })().catch((err) => {
+          this.cleanup();
+          reject(err);
+        });
+      } else {
+        // ========================================================
+        // Synchronized Real-Time Playback Rendering Pipeline
+        // ========================================================
+        const startTime = Date.now();
+
+        const drawLoop = () => {
+          if (!this.isRecording) return;
+          if (compCtx) {
+            try {
+              compCtx.fillStyle = '#050608';
+              compCtx.fillRect(0, 0, width, height);
+              compCtx.drawImage(canvas, 0, 0, width, height);
+
+              const curTime = options.getCurrentTime
+                ? options.getCurrentTime()
+                : (Date.now() - startTime) / 1000;
+
+              if (hasText && textConfig) {
+                renderTextOverlayToCanvas(
+                  compCtx,
+                  width,
+                  height,
+                  textConfig,
+                  getBeatPulse ? getBeatPulse() : 0,
+                  curTime
+                );
+              }
+            } catch {
+              // Canvas in transition
+            }
+          }
+          this.animFrameId = requestAnimationFrame(drawLoop);
+        };
+        this.animFrameId = requestAnimationFrame(drawLoop);
+
+        this.progressInterval = setInterval(() => {
+          if (!this.isRecording) {
+            if (this.progressInterval) clearInterval(this.progressInterval);
+            return;
+          }
+
+          const elapsedSec = (Date.now() - startTime) / 1000;
+          const progress = Math.min(99, Math.round((elapsedSec / durationSec) * 100));
+          const remaining = Math.max(0, Math.round(durationSec - elapsedSec));
+
+          onProgress({
+            progress,
+            currentSec: Math.round(elapsedSec),
+            totalSec: Math.round(durationSec),
+            estimatedRemainingSec: remaining,
+            isRendering: true,
+            isComplete: false,
+            mimeType: selectedMime,
+            fileExtension: selectedMime.includes('mp4') ? 'mp4' : 'webm',
+          });
+
+          if (elapsedSec >= durationSec) {
+            if (this.progressInterval) {
+              clearInterval(this.progressInterval);
+              this.progressInterval = null;
+            }
+            this.stopRecording(onProgress, resolve, durationSec, selectedMime);
+          }
+        }, 200);
+      }
 
       this.mediaRecorder.onstop = () => {
         this.cleanup();

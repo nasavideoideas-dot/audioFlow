@@ -261,6 +261,23 @@ export class AudioEngine {
   }
 
   /**
+   * Returns deterministic audio features at an exact simulation timestamp
+   */
+  public getFeaturesAtTime(simTime: number, sensitivities?: AudioSensitivities): AudioFeatures {
+    if (this.offlineResult) {
+      const base = this.offlineResult.getFeaturesAtTime(simTime);
+      if (sensitivities) {
+        base.bassValue *= sensitivities.bassSensitivity;
+        base.midValue *= sensitivities.midSensitivity;
+        base.trebleValue *= sensitivities.trebleSensitivity;
+        base.beatPulse *= sensitivities.beatSensitivity;
+      }
+      return base;
+    }
+    return this.getFeatures(sensitivities);
+  }
+
+  /**
    * Called every animation frame in the visualizer loop
    */
   public getFeatures(sensitivities?: AudioSensitivities): AudioFeatures {

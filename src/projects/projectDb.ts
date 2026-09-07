@@ -1,4 +1,10 @@
-import { Project, DEFAULT_LIGHTING_CONFIG, DEFAULT_SHADER_TEMPLATE_CONFIG } from '../types';
+import {
+  Project,
+  DEFAULT_LIGHTING_CONFIG,
+  DEFAULT_SHADER_TEMPLATE_CONFIG,
+  DEFAULT_CAMERA_DIRECTOR_CONFIG,
+  DEFAULT_ENVIRONMENT_CONFIG,
+} from '../types';
 import { DEFAULT_MAPPINGS } from '../mappings/MappingEngine';
 import { PRESETS } from '../presets/presetsData';
 import { sanitizeShaderGlsl } from '../shaders/shaderTemplates';
@@ -48,6 +54,8 @@ export function createDefaultProject(name = 'Untitled Project'): Project {
       ior: 1.5,
       lighting: { ...DEFAULT_LIGHTING_CONFIG },
       shaderTemplate: { ...DEFAULT_SHADER_TEMPLATE_CONFIG },
+      cameraDirector: { ...DEFAULT_CAMERA_DIRECTOR_CONFIG },
+      environment: { ...DEFAULT_ENVIRONMENT_CONFIG },
     },
     audioSensitivities: {
       bassSensitivity: 1.1,
@@ -75,13 +83,27 @@ export function createDefaultProject(name = 'Untitled Project'): Project {
     textConfig: {
       artist: 'AUDIOFLOW Engine',
       songTitle: 'Neon Odyssey',
-      customText: '',
+      customText: 'ORIGINAL MOTION TRACK',
       font: 'Space Grotesk',
       size: 28,
       position: 'bottom-left',
       opacity: 0.9,
       animation: 'subtle-drift',
       showWatermark: true,
+      watermarkText: 'RENDERED WITH AUDIOFLOW',
+      watermarkPosition: 'bottom-right',
+      depthPerspective: 35,
+      enableLyrics: true,
+      activeLyricStyle: '3d-card',
+      lyrics: [
+        { id: 'l1', time: 0, duration: 4, text: 'SIGNAL INITIALIZED', secondaryText: 'Entering cyberspace' },
+        { id: 'l2', time: 4, duration: 4, text: 'SYNTHESIS ACCELERATION', secondaryText: 'Frequencies rising' },
+        { id: 'l3', time: 8, duration: 4, text: 'RESONANCE PEAK AT ZERO DBM', secondaryText: 'Sub-bass pressure surging' },
+        { id: 'l4', time: 12, duration: 4, text: 'BUILDING UP THE DROP', secondaryText: 'Energy charging to 100%' },
+        { id: 'l5', time: 16, duration: 6, text: 'CYBER DROP DETONATION', secondaryText: 'Maximum kinetic distortion' },
+        { id: 'l6', time: 22, duration: 5, text: 'DIMENSIONAL DRIFT', secondaryText: 'Harmonic flow state' },
+        { id: 'l7', time: 27, duration: 5, text: 'QUANTUM OUTRO', secondaryText: 'Return to resting frequency' },
+      ],
     },
     exportConfig: {
       aspectRatio: '16:9',
@@ -89,6 +111,7 @@ export function createDefaultProject(name = 'Untitled Project'): Project {
       fps: 30,
       format: 'webm',
       durationSec: 32,
+      exportMode: 'realtime',
     },
     mappings: JSON.parse(JSON.stringify(DEFAULT_MAPPINGS)),
     markers: [

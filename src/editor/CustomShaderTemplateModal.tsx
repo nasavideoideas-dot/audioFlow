@@ -11,19 +11,24 @@ import {
   Waves,
   Layers,
   HelpCircle,
+  Trash2,
 } from 'lucide-react';
 import {
   ShaderTemplateDefinition,
   sanitizeShaderGlsl,
   SAMPLE_ORGANIC_BLOB_FRAGMENT_SHADER,
   DEFAULT_CUSTOM_VERTEX_SHADER,
+  CRYSTAL_MANDALA_FRAGMENT_SHADER,
+  CRYSTAL_MANDALA_VERTEX_SHADER,
   saveCustomShaderTemplate,
+  deleteCustomShaderTemplate,
 } from '../shaders/shaderTemplates';
 
 interface CustomShaderTemplateModalProps {
   isOpen: boolean;
   onClose: () => void;
   onSaved: (savedTemplate: ShaderTemplateDefinition) => void;
+  onDeleted?: (deletedId: string) => void;
   editingTemplate?: ShaderTemplateDefinition | null;
   currentGlsl?: { vertex?: string; fragment?: string };
 }
@@ -32,6 +37,7 @@ export const CustomShaderTemplateModal: React.FC<CustomShaderTemplateModalProps>
   isOpen,
   onClose,
   onSaved,
+  onDeleted,
   editingTemplate,
   currentGlsl,
 }) => {
@@ -53,9 +59,13 @@ export const CustomShaderTemplateModal: React.FC<CustomShaderTemplateModalProps>
   const [vertexShader, setVertexShader] = useState(DEFAULT_CUSTOM_VERTEX_SHADER);
   const [codeTab, setCodeTab] = useState<'fragment' | 'vertex'>('fragment');
   const [formError, setFormError] = useState<string | null>(null);
+  const [isConfirmingDelete, setIsConfirmingDelete] = useState(false);
 
   useEffect(() => {
-    if (!isOpen) return;
+    if (!isOpen) {
+      setIsConfirmingDelete(false);
+      return;
+    }
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         onClose();
@@ -109,6 +119,23 @@ export const CustomShaderTemplateModal: React.FC<CustomShaderTemplateModalProps>
   }, [isOpen, editingTemplate]);
 
   if (!isOpen) return null;
+
+  const handleLoadCrystalMandalaPreset = () => {
+    setName('Crystal Sacred Mandala');
+    setCategory('Sacred Geometry');
+    setTagline('Glowing sacred diamond crystal, concentric celestial rings, radial spectrum rays, and celestial laser.');
+    setDescription(
+      'Sacred geometric crystal mandala featuring multi-tier nested diamond facets, concentric orbital rings with celestial tick marks, 360-degree frequency spectrum rays with starlight beads, and central laser axis.'
+    );
+    setAudioSignature('Bass: Diamond Expansion • Beat: Starburst Shockwave • Treble: Orbital Shimmer');
+    setGeometryType('plane');
+    setPrimaryColor('#05d9ff');
+    setSecondaryColor('#c042ff');
+    setAccentColor('#ffc037');
+    setFragmentShader(CRYSTAL_MANDALA_FRAGMENT_SHADER);
+    setVertexShader(CRYSTAL_MANDALA_VERTEX_SHADER);
+    setFormError(null);
+  };
 
   const handleLoadOrganicBlobPreset = () => {
     setName('Organic Audio Blob');
@@ -179,6 +206,15 @@ export const CustomShaderTemplateModal: React.FC<CustomShaderTemplateModalProps>
 
     const saved = saveCustomShaderTemplate(templateData);
     onSaved(saved);
+    onClose();
+  };
+
+  const handleDelete = () => {
+    if (!editingTemplate) return;
+    deleteCustomShaderTemplate(editingTemplate.id);
+    if (onDeleted) {
+      onDeleted(editingTemplate.id);
+    }
     onClose();
   };
 
@@ -260,11 +296,20 @@ export const CustomShaderTemplateModal: React.FC<CustomShaderTemplateModalProps>
             <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
+                onClick={handleLoadCrystalMandalaPreset}
+                className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-sky-500/20 hover:bg-sky-500/30 text-sky-300 border border-sky-500/40 transition cursor-pointer text-xs font-semibold shadow-sm"
+              >
+                <Sparkles className="w-3.5 h-3.5 text-sky-400" />
+                <span>Load Crystal Sacred Mandala Preset</span>
+              </button>
+
+              <button
+                type="button"
                 onClick={handleLoadOrganicBlobPreset}
                 className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 border border-emerald-500/30 transition cursor-pointer text-xs font-semibold"
               >
                 <Waves className="w-3.5 h-3.5 text-emerald-400" />
-                <span>Load Organic Audio Blob Preset</span>
+                <span>Load Organic Blob Preset</span>
               </button>
 
               {currentGlsl?.fragment && (
@@ -497,18 +542,53 @@ export const CustomShaderTemplateModal: React.FC<CustomShaderTemplateModalProps>
         </form>
 
         {/* Footer Actions */}
-        <div className="flex items-center justify-between px-6 py-4 border-t border-white/10 bg-[#121622]">
-          <button
-            type="button"
-            onClick={(e) => {
-              e.preventDefault();
-              e.stopPropagation();
-              onClose();
-            }}
-            className="px-4 py-2 rounded-lg text-xs font-medium text-neutral-400 hover:text-white hover:bg-white/10 transition cursor-pointer"
-          >
-            Cancel
-          </button>
+        <div className="flex flex-wrap items-center justify-between gap-3 px-6 py-4 border-t border-white/10 bg-[#121622]">
+          {isConfirmingDelete ? (
+            <div className="flex items-center gap-2.5 p-2 rounded-xl bg-rose-950/70 border border-rose-500/40">
+              <span className="text-xs text-rose-200 font-medium">Delete "{name}" permanently?</span>
+              <button
+                type="button"
+                onClick={() => setIsConfirmingDelete(false)}
+                className="px-2.5 py-1 rounded-lg text-xs font-medium text-neutral-300 hover:text-white bg-white/10 hover:bg-white/15 transition cursor-pointer"
+              >
+                No, Keep
+              </button>
+              <button
+                type="button"
+                onClick={handleDelete}
+                className="flex items-center gap-1.5 px-3 py-1 rounded-lg text-xs font-semibold bg-rose-600 hover:bg-rose-500 text-white shadow-md shadow-rose-600/30 transition cursor-pointer"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                <span>Yes, Delete</span>
+              </button>
+            </div>
+          ) : (
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  onClose();
+                }}
+                className="px-4 py-2 rounded-lg text-xs font-medium text-neutral-400 hover:text-white hover:bg-white/10 transition cursor-pointer"
+              >
+                Cancel
+              </button>
+
+              {editingTemplate && (
+                <button
+                  type="button"
+                  onClick={() => setIsConfirmingDelete(true)}
+                  className="flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-medium text-rose-400 hover:text-rose-300 hover:bg-rose-500/10 border border-rose-500/20 transition cursor-pointer"
+                  title="Delete this custom shader template"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  <span>Delete Template</span>
+                </button>
+              )}
+            </div>
+          )}
 
           <div className="flex items-center gap-3">
             <button

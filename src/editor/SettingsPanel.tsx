@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   Layers,
   Volume2,
@@ -16,6 +16,18 @@ import {
   Sliders,
   ChevronDown,
   ChevronUp,
+  Globe,
+  Image,
+  Clapperboard,
+  Share2,
+  Code,
+  Code2,
+  Copy,
+  Check,
+  Plus,
+  Trash2,
+  Play,
+  AlertCircle,
 } from 'lucide-react';
 import {
   AudioSensitivities,
@@ -28,11 +40,33 @@ import {
   ThreePointLightingConfig,
   WorldId,
   DEFAULT_SHADER_TEMPLATE_CONFIG,
+  DEFAULT_CAMERA_DIRECTOR_CONFIG,
+  DEFAULT_ENVIRONMENT_CONFIG,
+  LyricCard,
+  SkyboxPreset,
 } from '../types';
 import { VISUAL_WORLDS } from '../scenes/sceneRegistry';
 import { getAllShaderTemplates, ShaderTemplateDefinition } from '../shaders/shaderTemplates';
 import { getExportDimensions } from '../export/VideoExporter';
 import { DEMO_TRACKS } from '../audio/demoTracks';
+import {
+  exportShaderToGlslFile,
+  exportThreeJsScriptFile,
+  generateShareableUrlHash,
+  readUploadedCodeFile,
+} from '../utils/shareUtils';
+import {
+  saveCustomShaderTemplate,
+  deleteCustomShaderTemplate,
+  sanitizeShaderGlsl,
+} from '../shaders/shaderTemplates';
+import { ProgrammaticWorldDefinition } from '../scenes/programmaticWorldTypes';
+import {
+  getProgrammaticWorlds,
+  deleteProgrammaticWorld,
+  subscribeProgrammaticWorlds,
+} from '../scenes/programmaticWorldStorage';
+import { ProgrammaticWorldModal } from './ProgrammaticWorldModal';
 
 type TabKey = 'scene' | 'audio' | 'motion' | 'effects' | 'text' | 'export';
 
@@ -87,9 +121,216 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
   const [showAdvancedLighting, setShowAdvancedLighting] = useState(false);
   const [is3DWorldsExpanded, setIs3DWorldsExpanded] = useState(false);
   const [isGLSLExpanded, setIsGLSLExpanded] = useState(true);
+  const [programmaticWorlds, setProgrammaticWorlds] = useState<ProgrammaticWorldDefinition[]>(() =>
+    getProgrammaticWorlds()
+  );
+  const [isProgrammaticModalOpen, setIsProgrammaticModalOpen] = useState(false);
+  const [editingProgrammaticWorld, setEditingProgrammaticWorld] = useState<ProgrammaticWorldDefinition | null>(null);
+
+  useEffect(() => {
+    const unsubscribe = subscribeProgrammaticWorlds(() => {
+      setProgrammaticWorlds(getProgrammaticWorlds());
+    });
+    return unsubscribe;
+  }, []);
+
   const [availableTemplates, setAvailableTemplates] = useState<ShaderTemplateDefinition[]>(() =>
     getAllShaderTemplates()
   );
+  const [deletingTemplateId, setDeletingTemplateId] = useState<string | null>(null);
+
+  useEffect(() => {
+    const handleCustomUpdate = () => {
+      setAvailableTemplates(getAllShaderTemplates());
+    };
+    window.addEventListener('audioflow:custom-shaders-updated', handleCustomUpdate);
+    return () => {
+      window.removeEventListener('audioflow:custom-shaders-updated', handleCustomUpdate);
+    };
+  }, []);
+
+  const handleDeleteCustomShader = (tmpl: ShaderTemplateDefinition) => {
+    deleteCustomShaderTemplate(tmpl.id);
+    const updated = getAllShaderTemplates();
+    setAvailableTemplates(updated);
+    setDeletingTemplateId(null);
+    if (sceneConfig.shaderTemplate?.activeTemplate === tmpl.id) {
+      const fallback =
+        updated.find((t) => t.id !== tmpl.id && t.id === 'crystal-mandala') ||
+        updated.find((t) => t.id !== tmpl.id && t.id === 'pulse') ||
+        updated.find((t) => t.id !== tmpl.id) ||
+        updated[0];
+      if (fallback) {
+        const prev = sceneConfig.shaderTemplate || DEFAULT_SHADER_TEMPLATE_CONFIG;
+        onUpdateScene({
+          shaderTemplate: {
+            ...prev,
+            activeTemplate: fallback.id,
+            speed: fallback.defaultParams.speed,
+            intensity: fallback.defaultParams.intensity,
+            audioReactivity: fallback.defaultParams.audioReactivity,
+            complexity: fallback.defaultParams.complexity,
+            wireframe: fallback.defaultParams.wireframe,
+            primaryColor: fallback.defaultParams.primaryColor,
+            secondaryColor: fallback.defaultParams.secondaryColor,
+            accentColor: fallback.defaultParams.accentColor,
+            customGlslVertex: undefined,
+            customGlslFragment: undefined,
+          },
+          primaryColor: fallback.defaultParams.primaryColor,
+          secondaryColor: fallback.defaultParams.secondaryColor,
+          accentColor: fallback.defaultParams.accentColor,
+        });
+      }
+    }
+    setImportFeedback({
+      status: 'success',
+      message: `Deleted custom shader "${tmpl.name}"`,
+    });
+    setTimeout(() => {
+      setImportFeedback(null);
+    }, 3500);
+  };
+  const [shareUrlCopied, setShareUrlCopied] = useState(false);
+  const [importFeedback, setImportFeedback] = useState<{ status: 'success' | 'error'; message: string } | null>(null);
+  const [newLyricText, setNewLyricText] = useState('');
+  const [newLyricSecondary, setNewLyricSecondary] = useState('');
+  const [newLyricTime, setNewLyricTime] = useState(0);
+  const [newLyricDuration, setNewLyricDuration] = useState(4);
+  const codeFileInputRef = useRef<HTMLInputElement>(null);
+  const skyboxFileInputRef = useRef<HTMLInputElement>(null);
+
+  const SAMPLE_LYRICS: LyricCard[] = [
+    { id: '1', time: 0.0, duration: 4.0, text: 'Entering the visual hyperspace...', secondaryText: 'AUDIOFLOW 3D' },
+    { id: '2', time: 4.0, duration: 4.5, text: 'Feel the frequency in your veins', secondaryText: 'Dynamic Transients' },
+    { id: '3', time: 8.5, duration: 5.0, text: 'Synthesized waves colliding in light', secondaryText: 'High Fidelity Motion' },
+    { id: '4', time: 13.5, duration: 6.0, text: 'BASS DROP — IMMERSIVE DIMENSIONS', secondaryText: 'Studio 4K Ultra' },
+    { id: '5', time: 19.5, duration: 6.5, text: 'Harmonics resonate beyond the horizon', secondaryText: 'Echoing into the Void' },
+    { id: '6', time: 26.0, duration: 6.0, text: 'Infinite audio flow in pure chromatic sync', secondaryText: 'Outro' },
+  ];
+
+  const handleCopyShareUrl = () => {
+    const url = generateShareableUrlHash({
+      name: textConfig.songTitle || 'AUDIOFLOW Visual World',
+      worldId: sceneConfig.worldId,
+      primaryColor: sceneConfig.primaryColor,
+      secondaryColor: sceneConfig.secondaryColor,
+      accentColor: sceneConfig.accentColor,
+      shaderConfig: sceneConfig.shaderTemplate,
+      customGlslFragment: sceneConfig.shaderTemplate?.customGlslFragment,
+      customGlslVertex: sceneConfig.shaderTemplate?.customGlslVertex,
+    });
+    navigator.clipboard.writeText(url);
+    setShareUrlCopied(true);
+    setTimeout(() => setShareUrlCopied(false), 2500);
+  };
+
+  const handleSkyboxFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = (ev) => {
+      const dataUrl = ev.target?.result as string;
+      const cur = sceneConfig.environment || DEFAULT_ENVIRONMENT_CONFIG;
+      onUpdateScene({
+        environment: {
+          ...cur,
+          type: 'equirectangular-skybox',
+          customSkyboxUrl: dataUrl,
+        },
+      });
+    };
+    reader.readAsDataURL(file);
+  };
+
+  const handleCodeFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    try {
+      const res = await readUploadedCodeFile(file);
+      const cleanFrag = res.fragment || (res.type === 'glsl' ? res.content : undefined);
+      const cleanVert = res.vertex;
+
+      if (!cleanFrag) {
+        throw new Error('No valid GLSL fragment shader found in file. Please ensure the file contains fragmentShader code.');
+      }
+
+      const sanitizedFrag = cleanFrag ? sanitizeShaderGlsl(cleanFrag) : undefined;
+      const sanitizedVert = cleanVert ? sanitizeShaderGlsl(cleanVert) : undefined;
+
+      const templateId = `imported-${Date.now()}`;
+      const templateName = res.name || 'Imported Custom Shader';
+
+      const pCol = res.primaryColor || sceneConfig.shaderTemplate?.primaryColor || sceneConfig.primaryColor || '#05d9ff';
+      const sCol = res.secondaryColor || sceneConfig.shaderTemplate?.secondaryColor || sceneConfig.secondaryColor || '#c042ff';
+      const aCol = res.accentColor || sceneConfig.shaderTemplate?.accentColor || sceneConfig.accentColor || '#ffc037';
+
+      // Register into custom shader library
+      saveCustomShaderTemplate({
+        id: templateId,
+        name: templateName,
+        category: 'Imported',
+        tagline: `Imported from ${file.name}`,
+        description: `Imported GLSL shader file (${file.name}). Fully audio-reactive with custom shader parameters.`,
+        audioSignature: 'Audio Spectrum & Beat Surge',
+        geometryType: 'plane',
+        isCustom: true,
+        defaultParams: {
+          speed: sceneConfig.shaderTemplate?.speed ?? 1.0,
+          intensity: sceneConfig.shaderTemplate?.intensity ?? 1.3,
+          audioReactivity: sceneConfig.shaderTemplate?.audioReactivity ?? 1.4,
+          complexity: sceneConfig.shaderTemplate?.complexity ?? 3.0,
+          wireframe: false,
+          primaryColor: pCol,
+          secondaryColor: sCol,
+          accentColor: aCol,
+        },
+        vertexShader: sanitizedVert || '',
+        fragmentShader: sanitizedFrag || '',
+      });
+
+      // Update scene configuration and switch active visual world to shader-library
+      onUpdateScene({
+        worldId: 'shader-library',
+        primaryColor: pCol,
+        secondaryColor: sCol,
+        accentColor: aCol,
+        wireframe: false,
+        shaderTemplate: {
+          ...(sceneConfig.shaderTemplate || DEFAULT_SHADER_TEMPLATE_CONFIG),
+          activeTemplate: templateId,
+          customGlslFragment: sanitizedFrag,
+          customGlslVertex: sanitizedVert,
+          wireframe: false,
+          primaryColor: pCol,
+          secondaryColor: sCol,
+          accentColor: aCol,
+        },
+      });
+
+      setIsGLSLExpanded(true);
+      setImportFeedback({
+        status: 'success',
+        message: `Imported "${file.name}" live into 3D view!`,
+      });
+      setTimeout(() => {
+        setImportFeedback(null);
+      }, 4000);
+    } catch (err) {
+      console.error('Failed to import code file:', err);
+      setImportFeedback({
+        status: 'error',
+        message: `Failed to import "${file.name}": ${(err as Error).message}`,
+      });
+      setTimeout(() => {
+        setImportFeedback(null);
+      }, 5000);
+    } finally {
+      // Reset input value so re-uploading the same file triggers onChange
+      e.target.value = '';
+    }
+  };
 
   useEffect(() => {
     const handleCustomUpdated = () => {
@@ -101,7 +342,9 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
     };
   }, []);
 
-  const active3DWorld = VISUAL_WORLDS.find((w) => w.id === sceneConfig.worldId && w.id !== 'shader-library');
+  const active3DWorld =
+    VISUAL_WORLDS.find((w) => w.id === sceneConfig.worldId && w.id !== 'shader-library') ||
+    programmaticWorlds.find((w) => w.id === sceneConfig.worldId);
 
   const tabs = [
     { key: 'scene' as TabKey, label: 'Scene', icon: Layers },
@@ -234,9 +477,10 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
                               const isActive =
                                 (sceneConfig.shaderTemplate?.activeTemplate || 'pulse') === tmpl.id;
                               return (
-                                <button
+                                <div
                                   key={tmpl.id}
-                                  type="button"
+                                  role="button"
+                                  tabIndex={0}
                                   onClick={() => {
                                     const prev = sceneConfig.shaderTemplate || DEFAULT_SHADER_TEMPLATE_CONFIG;
                                     onUpdateScene({
@@ -256,7 +500,29 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
                                       },
                                     });
                                   }}
-                                  className={`p-2 rounded text-left border transition cursor-pointer flex flex-col justify-between ${
+                                  onKeyDown={(e) => {
+                                    if (e.key === 'Enter' || e.key === ' ') {
+                                      e.preventDefault();
+                                      const prev = sceneConfig.shaderTemplate || DEFAULT_SHADER_TEMPLATE_CONFIG;
+                                      onUpdateScene({
+                                        shaderTemplate: {
+                                          ...prev,
+                                          activeTemplate: tmpl.id,
+                                          speed: tmpl.defaultParams.speed,
+                                          intensity: tmpl.defaultParams.intensity,
+                                          audioReactivity: tmpl.defaultParams.audioReactivity,
+                                          complexity: tmpl.defaultParams.complexity,
+                                          wireframe: tmpl.defaultParams.wireframe,
+                                          primaryColor: tmpl.defaultParams.primaryColor,
+                                          secondaryColor: tmpl.defaultParams.secondaryColor,
+                                          accentColor: tmpl.defaultParams.accentColor,
+                                          customGlslVertex: undefined,
+                                          customGlslFragment: undefined,
+                                        },
+                                      });
+                                    }
+                                  }}
+                                  className={`group relative p-2 rounded text-left border transition cursor-pointer flex flex-col justify-between select-none ${
                                     isActive
                                       ? 'bg-sky-500/20 border-sky-400 text-white shadow-sm'
                                       : 'bg-[#12151c] border-[#1e232d] text-neutral-400 hover:border-neutral-600 hover:text-neutral-200'
@@ -265,6 +531,20 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
                                   <div className="flex items-center justify-between gap-1">
                                     <span className="text-xs font-medium truncate">{tmpl.name}</span>
                                     <div className="flex items-center gap-1 shrink-0">
+                                      {tmpl.isCustom && (
+                                        <button
+                                          type="button"
+                                          onClick={(e) => {
+                                            e.stopPropagation();
+                                            setDeletingTemplateId(tmpl.id);
+                                          }}
+                                          className="p-1 rounded bg-rose-500/15 hover:bg-rose-500/35 text-rose-400 hover:text-rose-200 border border-rose-500/25 transition cursor-pointer"
+                                          title={`Delete custom shader "${tmpl.name}"`}
+                                          aria-label={`Delete custom shader "${tmpl.name}"`}
+                                        >
+                                          <Trash2 size={11} />
+                                        </button>
+                                      )}
                                       {tmpl.isCustom && (
                                         <span className="px-1 py-0.2 text-[8px] font-bold rounded bg-emerald-500/20 text-emerald-400 border border-emerald-500/30">
                                           CUSTOM
@@ -279,10 +559,45 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
                                   <span className="text-[9px] text-neutral-500 truncate mt-1">
                                     {tmpl.category}
                                   </span>
-                                </button>
+                                </div>
                               );
                             })}
                           </div>
+
+                          {/* Deletion Confirmation Banner */}
+                          {deletingTemplateId && (
+                            <div className="p-2.5 rounded-lg bg-rose-950/80 border border-rose-500/50 flex flex-col gap-2 animate-in fade-in">
+                              <div className="flex items-center justify-between text-xs text-rose-200">
+                                <span className="font-semibold flex items-center gap-1.5 truncate">
+                                  <Trash2 size={13} className="text-rose-400 shrink-0" />
+                                  Delete "{availableTemplates.find((t) => t.id === deletingTemplateId)?.name || 'Custom Shader'}"?
+                                </span>
+                                <span className="text-[10px] text-rose-300/80 shrink-0">Permanent</span>
+                              </div>
+                              <p className="text-[11px] text-rose-200/90 leading-tight">
+                                This will permanently remove this custom shader from your library and browser storage.
+                              </p>
+                              <div className="flex items-center justify-end gap-2 pt-1 border-t border-rose-500/30">
+                                <button
+                                  type="button"
+                                  onClick={() => setDeletingTemplateId(null)}
+                                  className="px-2.5 py-1 rounded text-xs font-medium bg-white/10 hover:bg-white/20 text-neutral-200 transition cursor-pointer"
+                                >
+                                  Cancel
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    const target = availableTemplates.find((t) => t.id === deletingTemplateId);
+                                    if (target) handleDeleteCustomShader(target);
+                                  }}
+                                  className="px-3 py-1 rounded text-xs font-semibold bg-rose-600 hover:bg-rose-500 text-white transition cursor-pointer shadow-sm"
+                                >
+                                  Delete Shader
+                                </button>
+                              </div>
+                            </div>
+                          )}
 
                           {/* Live Uniform Controls */}
                           <div className="bg-[#12151c] p-3 rounded border border-[#1e232d] space-y-2.5 text-xs">
@@ -500,49 +815,139 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
 
                 {/* 3D Visual Worlds Accordion */}
                 <div className="rounded-xl border border-[#1e232d] bg-[#11141c]/50 overflow-hidden">
-                  <button
-                    type="button"
-                    onClick={() => setIs3DWorldsExpanded((prev) => !prev)}
-                    className="w-full flex items-center justify-between p-2.5 hover:bg-[#161a24] transition-colors cursor-pointer text-left"
-                  >
-                    <div className="flex items-center gap-2">
-                      <span className="text-[10px] uppercase tracking-wider font-semibold text-neutral-400">
-                        3D Visual Worlds
-                      </span>
-                      <span className="text-[9px] font-mono px-1.5 py-0.5 rounded bg-neutral-800/80 text-neutral-400">
-                        10 Worlds
-                      </span>
-                    </div>
-                    <div className="flex items-center gap-1.5 text-neutral-400">
-                      {active3DWorld && (
-                        <span className="text-[10px] text-sky-400 font-medium truncate max-w-[100px]">
-                          {active3DWorld.name}
+                  <div className="flex items-center justify-between p-2.5 hover:bg-[#161a24] transition-colors">
+                    <button
+                      type="button"
+                      onClick={() => setIs3DWorldsExpanded((prev) => !prev)}
+                      className="flex-1 flex items-center justify-between cursor-pointer text-left mr-2"
+                    >
+                      <div className="flex items-center gap-2">
+                        <span className="text-[10px] uppercase tracking-wider font-semibold text-neutral-400">
+                          3D Visual Worlds
                         </span>
-                      )}
-                      {is3DWorldsExpanded ? <ChevronUp size={13} /> : <ChevronDown size={13} />}
-                    </div>
-                  </button>
+                        <span className="text-[9px] font-mono px-1.5 py-0.5 rounded bg-neutral-800/80 text-neutral-400">
+                          {10 + programmaticWorlds.length} Worlds
+                        </span>
+                      </div>
+                      <div className="flex items-center gap-1.5 text-neutral-400">
+                        {active3DWorld && (
+                          <span className="text-[10px] text-sky-400 font-medium truncate max-w-[100px]">
+                            {active3DWorld.name}
+                          </span>
+                        )}
+                        {is3DWorldsExpanded ? <ChevronUp size={13} /> : <ChevronDown size={13} />}
+                      </div>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setEditingProgrammaticWorld(null);
+                        setIsProgrammaticModalOpen(true);
+                      }}
+                      className="px-2 py-1 rounded bg-sky-500/15 hover:bg-sky-500/25 text-sky-300 border border-sky-400/30 text-[10px] font-medium flex items-center gap-1 transition cursor-pointer shrink-0"
+                      title="Create new 3D world programmatically"
+                    >
+                      <Code2 size={11} />
+                      <span>+ Program</span>
+                    </button>
+                  </div>
 
                   {is3DWorldsExpanded && (
-                    <div className="p-2 pt-0 grid grid-cols-1 gap-1.5 border-t border-[#1e232d] mt-1 animate-in fade-in duration-150">
-                      {VISUAL_WORLDS.filter((w) => w.id !== 'shader-library').map((w) => (
-                        <button
-                          key={w.id}
-                          id={`btn-world-select-${w.id}`}
-                          onClick={() => onUpdateScene({ worldId: w.id })}
-                          className={`p-2 rounded text-left border transition cursor-pointer flex flex-col ${
-                            sceneConfig.worldId === w.id
-                              ? 'bg-[#15233b] border-sky-400 text-white shadow-[0_0_15px_rgba(56,189,248,0.15)]'
-                              : 'bg-[#12151c] border-[#1e232d] text-neutral-400 hover:border-neutral-600'
-                          }`}
-                        >
-                          <div className="flex items-center justify-between">
-                            <span className="font-semibold text-neutral-200">{w.name}</span>
-                            <span className="text-[9px] font-mono text-neutral-500">{w.category}</span>
+                    <div className="p-2 pt-0 space-y-2.5 border-t border-[#1e232d] mt-1 animate-in fade-in duration-150">
+                      {/* Programmatic / Custom Scripted 3D Worlds */}
+                      {programmaticWorlds.length > 0 && (
+                        <div className="space-y-1.5">
+                          <div className="flex items-center justify-between px-1 text-[9px] uppercase tracking-wider font-semibold text-sky-400">
+                            <span>Programmatic 3D Worlds</span>
+                            <span className="font-mono text-neutral-500">Three.js</span>
                           </div>
-                          <span className="text-[10px] text-neutral-400 mt-0.5">{w.tagline}</span>
-                        </button>
-                      ))}
+                          {programmaticWorlds.map((pw) => (
+                            <div
+                              key={pw.id}
+                              className={`p-2 rounded border transition flex flex-col relative group ${
+                                sceneConfig.worldId === pw.id
+                                  ? 'bg-[#15233b] border-sky-400 text-white shadow-[0_0_15px_rgba(56,189,248,0.15)]'
+                                  : 'bg-[#12151c] border-[#1e232d] text-neutral-400 hover:border-neutral-600'
+                              }`}
+                            >
+                              <div
+                                className="cursor-pointer"
+                                onClick={() => onUpdateScene({ worldId: pw.id })}
+                              >
+                                <div className="flex items-center justify-between">
+                                  <div className="flex items-center gap-1.5">
+                                    <span className="font-semibold text-neutral-200">{pw.name}</span>
+                                    <span className="text-[8px] font-mono px-1 py-0.2 rounded bg-sky-950/60 text-sky-400 border border-sky-500/30">
+                                      SCRIPT
+                                    </span>
+                                  </div>
+                                  <span className="text-[9px] font-mono text-neutral-500">{pw.category}</span>
+                                </div>
+                                <span className="text-[10px] text-neutral-400 mt-0.5 block">{pw.tagline}</span>
+                              </div>
+                              <div className="flex items-center justify-between mt-1.5 pt-1.5 border-t border-white/5 text-[9px]">
+                                <span className="text-neutral-500 truncate max-w-[140px]">{pw.audioSignature}</span>
+                                <div className="flex items-center gap-1.5">
+                                  <button
+                                    type="button"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      setEditingProgrammaticWorld(pw);
+                                      setIsProgrammaticModalOpen(true);
+                                    }}
+                                    className="px-1.5 py-0.5 rounded bg-white/5 hover:bg-white/10 text-sky-300 transition cursor-pointer flex items-center gap-1"
+                                    title="Edit Three.js script"
+                                  >
+                                    <Code2 size={10} />
+                                    <span>Edit</span>
+                                  </button>
+                                  {!pw.isBuiltin && (
+                                    <button
+                                      type="button"
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        deleteProgrammaticWorld(pw.id);
+                                        if (sceneConfig.worldId === pw.id) {
+                                          onUpdateScene({ worldId: 'liquid' });
+                                        }
+                                      }}
+                                      className="p-1 rounded text-neutral-500 hover:text-rose-400 transition cursor-pointer"
+                                      title="Delete world"
+                                    >
+                                      <Trash2 size={10} />
+                                    </button>
+                                  )}
+                                </div>
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+
+                      {/* Built-in Core 3D Worlds */}
+                      <div className="space-y-1.5">
+                        <div className="flex items-center justify-between px-1 text-[9px] uppercase tracking-wider font-semibold text-neutral-400">
+                          <span>Built-in 3D Worlds</span>
+                        </div>
+                        {VISUAL_WORLDS.filter((w) => w.id !== 'shader-library').map((w) => (
+                          <button
+                            key={w.id}
+                            id={`btn-world-select-${w.id}`}
+                            onClick={() => onUpdateScene({ worldId: w.id })}
+                            className={`w-full p-2 rounded text-left border transition cursor-pointer flex flex-col ${
+                              sceneConfig.worldId === w.id
+                                ? 'bg-[#15233b] border-sky-400 text-white shadow-[0_0_15px_rgba(56,189,248,0.15)]'
+                                : 'bg-[#12151c] border-[#1e232d] text-neutral-400 hover:border-neutral-600'
+                            }`}
+                          >
+                            <div className="flex items-center justify-between">
+                              <span className="font-semibold text-neutral-200">{w.name}</span>
+                              <span className="text-[9px] font-mono text-neutral-500">{w.category}</span>
+                            </div>
+                            <span className="text-[10px] text-neutral-400 mt-0.5">{w.tagline}</span>
+                          </button>
+                        ))}
+                      </div>
                     </div>
                   )}
                 </div>
@@ -1006,6 +1411,306 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
                 </div>
               )}
             </div>
+            {/* Custom Background & Skybox Environment Section */}
+            <div className="pt-2 border-t border-[#1b2029]">
+              <div className="flex items-center justify-between mb-2">
+                <label className="text-neutral-300 font-medium flex items-center gap-1.5 text-xs">
+                  <Globe size={13} className="text-cyan-400" />
+                  Background & Skybox Environment
+                </label>
+                <span className="text-[10px] font-mono text-neutral-500 uppercase">
+                  {sceneConfig.environment?.type === 'video-backdrop' ? 'preset' : (sceneConfig.environment?.type || 'preset')}
+                </span>
+              </div>
+
+              <div className="space-y-3 bg-[#12151c] p-3 rounded-lg border border-[#1e232d]">
+                {/* Environment Mode Type */}
+                <div className="grid grid-cols-3 gap-1.5">
+                  {[
+                    { id: 'preset', label: 'Preset', icon: Sparkles },
+                    { id: 'equirectangular-skybox', label: 'Skybox', icon: Image },
+                    { id: 'solid', label: 'Solid', icon: Palette },
+                  ].map((m) => {
+                    const isSel = (sceneConfig.environment?.type ?? 'preset') === m.id;
+                    const IconComp = m.icon;
+                    return (
+                      <button
+                        key={m.id}
+                        type="button"
+                        onClick={() => {
+                          const cur = sceneConfig.environment || DEFAULT_ENVIRONMENT_CONFIG;
+                          onUpdateScene({ environment: { ...cur, type: m.id as any } });
+                        }}
+                        className={`py-1.5 px-1 rounded text-[10px] font-medium border text-center transition cursor-pointer flex flex-col items-center gap-1 ${
+                          isSel
+                            ? 'bg-cyan-950/60 border-cyan-400 text-cyan-200'
+                            : 'bg-[#0b0e14] border-[#1e232d] text-neutral-400 hover:border-neutral-600'
+                        }`}
+                      >
+                        <IconComp size={12} className={isSel ? 'text-cyan-400' : 'text-neutral-500'} />
+                        <span>{m.label}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {/* Preset Selector when type === 'preset' */}
+                {(sceneConfig.environment?.type ?? 'preset') === 'preset' && (
+                  <div>
+                    <span className="text-[10px] text-neutral-400 block mb-1.5 font-medium">Skybox Preset</span>
+                    <div className="grid grid-cols-2 gap-1.5">
+                      {[
+                        { id: 'deep-space', label: 'Deep Space HDRI', desc: 'Star clusters & dark nebula' },
+                        { id: 'cyber-grid', label: 'Cyber Grid Tron', desc: 'Futuristic vector wire-cage' },
+                        { id: 'sunset-nebula', label: 'Sunset Nebula', desc: 'Warm magenta violet glow' },
+                        { id: 'aurora-borealis', label: 'Aurora Borealis', desc: 'Emerald cyan ribbons' },
+                        { id: 'void', label: 'Pure Studio Void', desc: 'Dark high-contrast gradient' },
+                      ].map((p) => {
+                        const isSel = (sceneConfig.environment?.preset ?? 'deep-space') === p.id;
+                        return (
+                          <button
+                            key={p.id}
+                            type="button"
+                            onClick={() => {
+                              const cur = sceneConfig.environment || DEFAULT_ENVIRONMENT_CONFIG;
+                              onUpdateScene({ environment: { ...cur, preset: p.id as SkyboxPreset } });
+                            }}
+                            className={`p-2 rounded text-left border transition cursor-pointer flex flex-col ${
+                              isSel
+                                ? 'bg-cyan-950/50 border-cyan-400 text-cyan-200'
+                                : 'bg-[#0b0e14] border-[#1e232d] text-neutral-400 hover:border-neutral-600'
+                            }`}
+                          >
+                            <span className="text-[11px] font-medium text-white">{p.label}</span>
+                            <span className="text-[9px] text-neutral-500">{p.desc}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+
+                {/* Custom Skybox Image Upload when type === 'equirectangular-skybox' */}
+                {sceneConfig.environment?.type === 'equirectangular-skybox' && (
+                  <div className="space-y-2">
+                    <span className="text-[10px] text-neutral-400 block font-medium">Upload Panoramic HDRI / Skybox Image</span>
+                    <div className="flex gap-2">
+                      <button
+                        type="button"
+                        onClick={() => skyboxFileInputRef.current?.click()}
+                        className="flex-1 py-2 px-3 rounded bg-cyan-950/40 hover:bg-cyan-900/40 border border-cyan-500/40 text-cyan-200 text-xs font-medium flex items-center justify-center gap-1.5 transition cursor-pointer"
+                      >
+                        <Upload size={13} className="text-cyan-400" />
+                        <span>Choose Skybox Image</span>
+                      </button>
+                      <input
+                        type="file"
+                        ref={skyboxFileInputRef}
+                        accept="image/*"
+                        onChange={handleSkyboxFileUpload}
+                        className="hidden"
+                      />
+                    </div>
+                    {sceneConfig.environment.customSkyboxUrl && (
+                      <span className="text-[9px] text-emerald-400 block truncate">
+                        ✓ Custom Skybox loaded into WebGL environment
+                      </span>
+                    )}
+                  </div>
+                )}
+
+                {/* Environment Controls: Exposure & Blur */}
+                <div>
+                  <div className="flex justify-between text-neutral-400 text-[10px] mb-1">
+                    <span>Environment Exposure / Intensity</span>
+                    <span className="font-mono text-cyan-300">
+                      {(sceneConfig.environment?.exposure ?? DEFAULT_ENVIRONMENT_CONFIG.exposure).toFixed(2)}x
+                    </span>
+                  </div>
+                  <input
+                    type="range"
+                    min={0.1}
+                    max={3.0}
+                    step={0.05}
+                    value={sceneConfig.environment?.exposure ?? DEFAULT_ENVIRONMENT_CONFIG.exposure}
+                    onChange={(e) => {
+                      const cur = sceneConfig.environment || DEFAULT_ENVIRONMENT_CONFIG;
+                      onUpdateScene({ environment: { ...cur, exposure: Number(e.target.value) } });
+                    }}
+                    className="w-full accent-cyan-400 cursor-pointer"
+                  />
+                </div>
+
+                <div>
+                  <div className="flex justify-between text-neutral-400 text-[10px] mb-1">
+                    <span>Skybox Atmospheric Blur</span>
+                    <span className="font-mono text-cyan-300">
+                      {Math.round((sceneConfig.environment?.blur ?? DEFAULT_ENVIRONMENT_CONFIG.blur) * 100)}%
+                    </span>
+                  </div>
+                  <input
+                    type="range"
+                    min={0.0}
+                    max={1.0}
+                    step={0.02}
+                    value={sceneConfig.environment?.blur ?? DEFAULT_ENVIRONMENT_CONFIG.blur}
+                    onChange={(e) => {
+                      const cur = sceneConfig.environment || DEFAULT_ENVIRONMENT_CONFIG;
+                      onUpdateScene({ environment: { ...cur, blur: Number(e.target.value) } });
+                    }}
+                    className="w-full accent-cyan-400 cursor-pointer"
+                  />
+                </div>
+
+                {/* Skybox Rotation & Audio Reactive Dimming */}
+                <div className="flex items-center justify-between pt-1 border-t border-[#1e232d]">
+                  <span className="text-[11px] text-neutral-300">Audio-Reactive Skybox Pulse</span>
+                  <input
+                    type="checkbox"
+                    checked={sceneConfig.environment?.audioReactiveDimming ?? DEFAULT_ENVIRONMENT_CONFIG.audioReactiveDimming}
+                    onChange={(e) => {
+                      const cur = sceneConfig.environment || DEFAULT_ENVIRONMENT_CONFIG;
+                      onUpdateScene({ environment: { ...cur, audioReactiveDimming: e.target.checked } });
+                    }}
+                    className="accent-cyan-400 cursor-pointer w-3.5 h-3.5"
+                  />
+                </div>
+              </div>
+            </div>
+
+            {/* Community World Sharing & File Import Section */}
+            <div className="pt-2 border-t border-[#1b2029]">
+              <div className="flex items-center justify-between mb-2">
+                <label className="text-neutral-300 font-medium flex items-center gap-1.5 text-xs">
+                  <Share2 size={13} className="text-emerald-400" />
+                  Community Sharing & File Import
+                </label>
+                <span className="text-[9px] font-mono text-emerald-400/80 px-1.5 py-0.5 rounded bg-emerald-950/60 border border-emerald-800/40">
+                  Developer Power
+                </span>
+              </div>
+
+              <div className="space-y-2.5 bg-[#12151c] p-3 rounded-lg border border-[#1e232d]">
+                {/* Export & Import Action Buttons */}
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      exportThreeJsScriptFile(
+                        active3DWorld?.name || 'audioflow_world',
+                        {
+                          id: 'temp',
+                          name: 'Exported World',
+                          createdAt: Date.now(),
+                          updatedAt: Date.now(),
+                          audioFileName: audioTrackMeta?.name || 'Track.mp3',
+                          audioFileSize: audioTrackMeta?.size || 0,
+                          audioDuration: audioTrackMeta?.duration || 120,
+                          audioMimeType: 'audio/mpeg',
+                          visualPreset: 'Custom',
+                          sceneConfig,
+                          audioSensitivities,
+                          motionConfig,
+                          effectsConfig,
+                          textConfig,
+                          exportConfig,
+                          mappings: [],
+                          markers: [],
+                        }
+                      );
+                    }}
+                    className="p-2 rounded bg-[#0b0e14] hover:bg-[#161a24] border border-[#232a38] text-neutral-300 text-xs font-medium flex items-center justify-center gap-1.5 transition cursor-pointer"
+                    title="Export Three.js script (.js) with instancing helpers"
+                  >
+                    <Code size={13} className="text-sky-400" />
+                    <span>Save .js Script</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const frag = sceneConfig.shaderTemplate?.customGlslFragment || '// Shader Code';
+                      const vert = sceneConfig.shaderTemplate?.customGlslVertex;
+                      exportShaderToGlslFile(active3DWorld?.name || 'audioflow_shader', frag, vert);
+                    }}
+                    className="p-2 rounded bg-[#0b0e14] hover:bg-[#161a24] border border-[#232a38] text-neutral-300 text-xs font-medium flex items-center justify-center gap-1.5 transition cursor-pointer"
+                    title="Export GLSL shader code (.glsl)"
+                  >
+                    <Sparkles size={13} className="text-pink-400" />
+                    <span>Save .glsl Shader</span>
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => codeFileInputRef.current?.click()}
+                    className="p-2 rounded bg-[#0b0e14] hover:bg-[#161a24] border border-[#232a38] text-neutral-300 text-xs font-medium flex items-center justify-center gap-1.5 transition cursor-pointer"
+                    title="Import a .js or .glsl script from disk"
+                  >
+                    <Upload size={13} className="text-amber-400" />
+                    <span>Import .js / .glsl</span>
+                  </button>
+                  <input
+                    type="file"
+                    ref={codeFileInputRef}
+                    accept=".js,.glsl,.frag,.vert,.txt"
+                    onChange={handleCodeFileUpload}
+                    className="hidden"
+                  />
+
+                  <button
+                    type="button"
+                    onClick={handleCopyShareUrl}
+                    className="p-2 rounded bg-emerald-950/40 hover:bg-emerald-900/40 border border-emerald-500/40 text-emerald-200 text-xs font-medium flex items-center justify-center gap-1.5 transition cursor-pointer"
+                    title="Generate shareable URL with code preloaded in hash"
+                  >
+                    {shareUrlCopied ? (
+                      <>
+                        <Check size={13} className="text-emerald-400" />
+                        <span>Link Copied!</span>
+                      </>
+                    ) : (
+                      <>
+                        <Copy size={13} className="text-emerald-400" />
+                        <span>Copy Share URL</span>
+                      </>
+                    )}
+                  </button>
+                </div>
+
+                {/* Import status message */}
+                {importFeedback && (
+                  <div
+                    className={`p-2 rounded text-xs flex items-center gap-2 border animate-in fade-in duration-200 ${
+                      importFeedback.status === 'success'
+                        ? 'bg-emerald-950/60 border-emerald-500/50 text-emerald-300'
+                        : 'bg-rose-950/60 border-rose-500/50 text-rose-300'
+                    }`}
+                  >
+                    {importFeedback.status === 'success' ? (
+                      <Check size={14} className="text-emerald-400 shrink-0" />
+                    ) : (
+                      <AlertCircle size={14} className="text-rose-400 shrink-0" />
+                    )}
+                    <span className="font-medium truncate">{importFeedback.message}</span>
+                  </div>
+                )}
+
+                {/* Built-in Instancing Helpers info pill */}
+                <div className="p-2 rounded bg-[#0b0e14] border border-[#1b2029] text-[10px] text-neutral-400 space-y-1">
+                  <span className="font-semibold text-neutral-300 block">Multi-Mesh Instancing Helpers:</span>
+                  <p className="font-mono text-sky-300/80 leading-relaxed">
+                    • createAudioGrid() <br />
+                    • createParticleCloud() <br />
+                    • createAudioRings()
+                  </p>
+                  <span className="text-[9px] text-neutral-500 block pt-0.5">
+                    Pre-bundled in scripts for maximum 60 FPS performance with 50,000+ elements.
+                  </span>
+                </div>
+              </div>
+            </div>
           </>
         )}
       </div>
@@ -1256,6 +1961,174 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
                 />
               </div>
             </div>
+
+            {/* Cinematic Camera Director Mode */}
+            <div className="bg-[#12151c] p-3 rounded-xl border border-[#1e232d] space-y-3">
+              <div className="flex items-center justify-between">
+                <label className="text-xs font-semibold text-white flex items-center gap-1.5">
+                  <Clapperboard size={14} className="text-indigo-400" />
+                  Cinematic Camera Director Mode
+                </label>
+                <div className="flex items-center gap-2">
+                  <span className="text-[10px] font-mono text-indigo-300">
+                    {(sceneConfig.cameraDirector?.enabled ?? DEFAULT_CAMERA_DIRECTOR_CONFIG.enabled) ? 'ACTIVE' : 'OFF'}
+                  </span>
+                  <input
+                    type="checkbox"
+                    checked={sceneConfig.cameraDirector?.enabled ?? DEFAULT_CAMERA_DIRECTOR_CONFIG.enabled}
+                    onChange={(e) => {
+                      const cur = sceneConfig.cameraDirector || DEFAULT_CAMERA_DIRECTOR_CONFIG;
+                      onUpdateScene({ cameraDirector: { ...cur, enabled: e.target.checked } });
+                    }}
+                    className="accent-indigo-400 cursor-pointer w-3.5 h-3.5"
+                  />
+                </div>
+              </div>
+
+              {(sceneConfig.cameraDirector?.enabled ?? DEFAULT_CAMERA_DIRECTOR_CONFIG.enabled) ? (
+                <div className="space-y-3 pt-1 border-t border-[#1e232d]">
+                  {/* Director Camera Style */}
+                  <div>
+                    <span className="text-[10px] text-neutral-400 block mb-1.5 font-medium">Director Cut Style</span>
+                    <div className="grid grid-cols-2 gap-1.5">
+                      {[
+                        { id: 'cinematic-cuts', label: 'Cinematic Cuts', desc: 'Beat-synced angle switching' },
+                        { id: 'kinetic-zoom', label: 'Kinetic Zoom', desc: 'Punch in/out on transient drops' },
+                        { id: 'spiral-dive', label: 'Spiral Dive', desc: 'Continuous swirling vortex' },
+                        { id: 'bullet-time', label: 'Bullet Time', desc: 'Dramatic slow-mo angle sweep' },
+                        { id: 'wide-orbit', label: 'Wide Orbit', desc: 'Expansive sweeping arc' },
+                        { id: 'dynamic-flow', label: 'Dynamic Flow', desc: 'Adaptive tempo flight path' },
+                      ].map((s) => {
+                        const isSel = (sceneConfig.cameraDirector?.style ?? 'cinematic-cuts') === s.id;
+                        return (
+                          <button
+                            key={s.id}
+                            type="button"
+                            onClick={() => {
+                              const cur = sceneConfig.cameraDirector || DEFAULT_CAMERA_DIRECTOR_CONFIG;
+                              onUpdateScene({ cameraDirector: { ...cur, style: s.id as any } });
+                            }}
+                            className={`p-2 rounded text-left border transition cursor-pointer flex flex-col ${
+                              isSel
+                                ? 'bg-indigo-950/60 border-indigo-400 text-indigo-200'
+                                : 'bg-[#0b0e14] border-[#1e232d] text-neutral-400 hover:border-neutral-600'
+                            }`}
+                          >
+                            <span className="text-[11px] font-medium text-white">{s.label}</span>
+                            <span className="text-[9px] text-neutral-500 leading-tight">{s.desc}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {/* Cut Frequency */}
+                  <div>
+                    <span className="text-[10px] text-neutral-400 block mb-1.5 font-medium">Camera Cut Timing</span>
+                    <div className="grid grid-cols-3 gap-1.5">
+                      {[
+                        { id: 'on-beat', label: 'Every Beat' },
+                        { id: 'every-4-beats', label: 'Every 4 Beats' },
+                        { id: 'every-8-beats', label: 'Every 8 Beats' },
+                        { id: 'on-drop', label: 'On Drop Only' },
+                        { id: 'gentle-blend', label: 'Gentle Blend' },
+                      ].map((f) => {
+                        const isSel = (sceneConfig.cameraDirector?.cutFrequency ?? 'every-8-beats') === f.id;
+                        return (
+                          <button
+                            key={f.id}
+                            type="button"
+                            onClick={() => {
+                              const cur = sceneConfig.cameraDirector || DEFAULT_CAMERA_DIRECTOR_CONFIG;
+                              onUpdateScene({ cameraDirector: { ...cur, cutFrequency: f.id as any } });
+                            }}
+                            className={`py-1.5 px-1 rounded text-[10px] font-medium border text-center transition cursor-pointer ${
+                              isSel
+                                ? 'bg-indigo-950/60 border-indigo-400 text-indigo-200'
+                                : 'bg-[#0b0e14] border-[#1e232d] text-neutral-400 hover:border-neutral-600'
+                            }`}
+                          >
+                            {f.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {/* Shake Intensity */}
+                  <div>
+                    <div className="flex justify-between text-neutral-400 text-[10px] mb-1">
+                      <span>Transient Camera Shake</span>
+                      <span className="font-mono text-indigo-300">
+                        {Math.round(((sceneConfig.cameraDirector?.shakeIntensity ?? DEFAULT_CAMERA_DIRECTOR_CONFIG.shakeIntensity) / 2.0) * 100)}%
+                      </span>
+                    </div>
+                    <input
+                      type="range"
+                      min={0.0}
+                      max={2.0}
+                      step={0.05}
+                      value={sceneConfig.cameraDirector?.shakeIntensity ?? DEFAULT_CAMERA_DIRECTOR_CONFIG.shakeIntensity}
+                      onChange={(e) => {
+                        const cur = sceneConfig.cameraDirector || DEFAULT_CAMERA_DIRECTOR_CONFIG;
+                        onUpdateScene({ cameraDirector: { ...cur, shakeIntensity: Number(e.target.value) } });
+                      }}
+                      className="w-full accent-indigo-400 cursor-pointer"
+                    />
+                  </div>
+
+                  {/* FOV Kinetic Reactivity */}
+                  <div>
+                    <div className="flex justify-between text-neutral-400 text-[10px] mb-1">
+                      <span>FOV Beat Transient Pulse</span>
+                      <span className="font-mono text-indigo-300">
+                        {(sceneConfig.cameraDirector?.fovReactivity ?? DEFAULT_CAMERA_DIRECTOR_CONFIG.fovReactivity).toFixed(2)}x
+                      </span>
+                    </div>
+                    <input
+                      type="range"
+                      min={0.0}
+                      max={2.0}
+                      step={0.05}
+                      value={sceneConfig.cameraDirector?.fovReactivity ?? DEFAULT_CAMERA_DIRECTOR_CONFIG.fovReactivity}
+                      onChange={(e) => {
+                        const cur = sceneConfig.cameraDirector || DEFAULT_CAMERA_DIRECTOR_CONFIG;
+                        onUpdateScene({ cameraDirector: { ...cur, fovReactivity: Number(e.target.value) } });
+                      }}
+                      className="w-full accent-indigo-400 cursor-pointer"
+                    />
+                  </div>
+
+                  {/* Dutch Tilt Roll Angle */}
+                  <div>
+                    <div className="flex justify-between text-neutral-400 text-[10px] mb-1">
+                      <span>Dutch Tilt Roll Angle</span>
+                      <span className="font-mono text-indigo-300">
+                        {sceneConfig.cameraDirector?.rollAngle ?? DEFAULT_CAMERA_DIRECTOR_CONFIG.rollAngle}°
+                      </span>
+                    </div>
+                    <input
+                      type="range"
+                      min={0}
+                      max={45}
+                      step={1}
+                      value={sceneConfig.cameraDirector?.rollAngle ?? DEFAULT_CAMERA_DIRECTOR_CONFIG.rollAngle}
+                      onChange={(e) => {
+                        const cur = sceneConfig.cameraDirector || DEFAULT_CAMERA_DIRECTOR_CONFIG;
+                        onUpdateScene({ cameraDirector: { ...cur, rollAngle: Number(e.target.value) } });
+                      }}
+                      className="w-full accent-indigo-400 cursor-pointer"
+                    />
+                  </div>
+                </div>
+              ) : (
+                <div className="p-2.5 rounded bg-[#0b0e14] border border-[#1e232d] text-center">
+                  <p className="text-[11px] text-neutral-400">
+                    Director Mode is off. Camera will use standard orbit and manual perspective.
+                  </p>
+                </div>
+              )}
+            </div>
           </div>
         )}
 
@@ -1393,6 +2266,8 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
                   <option value="Space Grotesk">Space Grotesk (Editorial Tech)</option>
                   <option value="Plus Jakarta Sans">Plus Jakarta Sans (Modern Clean)</option>
                   <option value="Cinzel">Cinzel (Luxury Cinematic Serif)</option>
+                  <option value="Syne">Syne (Bold Avant-Garde)</option>
+                  <option value="Cabinet Grotesk">Cabinet Grotesk (Post-Modern Swiss)</option>
                   <option value="monospace">Monospace (Code / Cyber)</option>
                 </select>
               </div>
@@ -1407,9 +2282,42 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
                   <option value="bottom-left">Bottom Left (Classic Record)</option>
                   <option value="bottom-center">Bottom Center (Minimal Centered)</option>
                   <option value="top-left">Top Left (Architectural)</option>
+                  <option value="top-center">Top Center (Broadsheet)</option>
                   <option value="center">Screen Center (Impact)</option>
+                  <option value="kinetic-3d">Kinetic 3D Perspective Center</option>
                   <option value="minimal-bottom">Minimal Bottom Ribbon</option>
                 </select>
+              </div>
+
+              <div>
+                <label className="text-neutral-400 block mb-1">Text Motion & Animation</label>
+                <select
+                  value={textConfig.animation || 'beat-pop'}
+                  onChange={(e) => onUpdateText({ animation: e.target.value as any })}
+                  className="w-full bg-[#171b24] border border-[#282f3d] px-2 py-1.5 rounded text-white outline-none"
+                >
+                  <option value="beat-pop">Beat Pop (Scale pulse on kick drops)</option>
+                  <option value="fade-pulse">Fade Pulse (Ethereal opacity breathing)</option>
+                  <option value="kinetic-glitch">Kinetic Glitch (High-energy micro-shifts)</option>
+                  <option value="neon-glow">Neon Glow (Dynamic reactive glow aura)</option>
+                  <option value="3d-floating-cards">3D Floating Cards (Depth tilted spatial)</option>
+                  <option value="none">Static Clean (Zero movement)</option>
+                </select>
+              </div>
+
+              <div>
+                <div className="flex justify-between text-neutral-400 mb-1">
+                  <span>3D Perspective Depth Tilt</span>
+                  <span className="font-mono text-pink-300">{textConfig.depthPerspective ?? 25}%</span>
+                </div>
+                <input
+                  type="range"
+                  min={0}
+                  max={100}
+                  value={textConfig.depthPerspective ?? 25}
+                  onChange={(e) => onUpdateText({ depthPerspective: Number(e.target.value) })}
+                  className="w-full accent-pink-400 cursor-pointer"
+                />
               </div>
 
               <div>
@@ -1442,6 +2350,212 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
                   className="w-full accent-sky-400 cursor-pointer"
                 />
               </div>
+            </div>
+
+            {/* Artist Watermark Controls */}
+            <div className="bg-[#12151c] p-3 rounded-xl border border-[#1e232d] space-y-3">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-semibold text-white">Artist Watermark & Bug</span>
+                <input
+                  type="checkbox"
+                  checked={textConfig.showWatermark ?? false}
+                  onChange={(e) => onUpdateText({ showWatermark: e.target.checked })}
+                  className="accent-sky-400 cursor-pointer w-3.5 h-3.5"
+                />
+              </div>
+
+              {textConfig.showWatermark && (
+                <div className="space-y-2.5 pt-1 border-t border-[#1e232d]">
+                  <div>
+                    <label className="text-neutral-400 block mb-1 text-[10px]">Watermark Text</label>
+                    <input
+                      type="text"
+                      value={textConfig.watermarkText ?? 'AUDIOFLOW'}
+                      onChange={(e) => onUpdateText({ watermarkText: e.target.value })}
+                      placeholder="e.g. AUDIOFLOW • 4K"
+                      className="w-full bg-[#171b24] border border-[#282f3d] px-2.5 py-1.5 rounded text-xs text-white outline-none"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="text-neutral-400 block mb-1 text-[10px]">Corner Position</label>
+                    <div className="grid grid-cols-2 gap-1.5">
+                      {(['top-right', 'bottom-right', 'top-left', 'bottom-left'] as const).map((pos) => (
+                        <button
+                          key={pos}
+                          type="button"
+                          onClick={() => onUpdateText({ watermarkPosition: pos })}
+                          className={`py-1 px-2 rounded text-[10px] font-medium border text-center transition cursor-pointer capitalize ${
+                            (textConfig.watermarkPosition ?? 'top-right') === pos
+                              ? 'bg-sky-950/60 border-sky-400 text-sky-200'
+                              : 'bg-[#0b0e14] border-[#1e232d] text-neutral-400 hover:border-neutral-600'
+                          }`}
+                        >
+                          {pos.replace('-', ' ')}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+              )}
+            </div>
+
+            {/* Synchronized 3D Lyric Cards Engine */}
+            <div className="bg-[#12151c] p-3 rounded-xl border border-[#1e232d] space-y-3">
+              <div className="flex items-center justify-between">
+                <div>
+                  <span className="text-xs font-semibold text-white block">3D Synchronized Lyrics</span>
+                  <span className="text-[10px] text-neutral-500">React dynamically to beat drops</span>
+                </div>
+                <input
+                  type="checkbox"
+                  checked={textConfig.enableLyrics ?? false}
+                  onChange={(e) => onUpdateText({ enableLyrics: e.target.checked })}
+                  className="accent-pink-400 cursor-pointer w-3.5 h-3.5"
+                />
+              </div>
+
+              {textConfig.enableLyrics && (
+                <div className="space-y-3 pt-1 border-t border-[#1e232d]">
+                  {/* Lyric Card Style & Highlight Color */}
+                  <div className="grid grid-cols-2 gap-2">
+                    <div>
+                      <label className="text-neutral-400 block mb-1 text-[10px]">Display Style</label>
+                      <select
+                        value={textConfig.activeLyricStyle || '3d-card'}
+                        onChange={(e) => onUpdateText({ activeLyricStyle: e.target.value as any })}
+                        className="w-full bg-[#171b24] border border-[#282f3d] px-2 py-1 rounded text-xs text-white outline-none"
+                      >
+                        <option value="3d-card">3D Floating Card</option>
+                        <option value="kinetic-karaoke">Kinetic Karaoke Glow</option>
+                        <option value="minimal-subtitle">Minimal Subtitle</option>
+                        <option value="cyber-capsule">Cyber Glass Capsule</option>
+                      </select>
+                    </div>
+
+                    <div>
+                      <label className="text-neutral-400 block mb-1 text-[10px]">Glow Highlight</label>
+                      <div className="flex items-center gap-2">
+                        <input
+                          type="color"
+                          value={textConfig.lyricHighlightColor || '#38bdf8'}
+                          onChange={(e) => onUpdateText({ lyricHighlightColor: e.target.value })}
+                          className="w-7 h-6 rounded border border-[#2c3342] cursor-pointer bg-transparent"
+                        />
+                        <span className="font-mono text-[10px] text-neutral-400">
+                          {textConfig.lyricHighlightColor || '#38bdf8'}
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Load Sample Lyrics Action */}
+                  <div className="flex items-center justify-between">
+                    <span className="text-[10px] text-neutral-400 font-semibold uppercase">Lyric Lines ({textConfig.lyrics?.length || 0})</span>
+                    <button
+                      type="button"
+                      onClick={() => onUpdateText({ lyrics: SAMPLE_LYRICS })}
+                      className="text-[10px] text-pink-400 hover:text-pink-300 transition cursor-pointer font-medium"
+                    >
+                      Load Sample Lyrics
+                    </button>
+                  </div>
+
+                  {/* Add New Lyric Form */}
+                  <div className="p-2 rounded bg-[#0b0e14] border border-[#1b2029] space-y-2">
+                    <input
+                      type="text"
+                      value={newLyricText}
+                      onChange={(e) => setNewLyricText(e.target.value)}
+                      placeholder="Add lyric line (e.g. Electric dreams in 4K)..."
+                      className="w-full bg-[#171b24] border border-[#282f3d] px-2 py-1 rounded text-xs text-white outline-none"
+                    />
+                    <div className="flex gap-2">
+                      <div className="flex items-center gap-1">
+                        <span className="text-[10px] text-neutral-500">Time:</span>
+                        <input
+                          type="number"
+                          step={0.5}
+                          value={newLyricTime}
+                          onChange={(e) => setNewLyricTime(Number(e.target.value))}
+                          className="w-14 bg-[#171b24] border border-[#282f3d] px-1.5 py-0.5 rounded text-xs text-white outline-none font-mono"
+                        />
+                        <span className="text-[10px] text-neutral-500">s</span>
+                      </div>
+                      <div className="flex items-center gap-1">
+                        <span className="text-[10px] text-neutral-500">Dur:</span>
+                        <input
+                          type="number"
+                          step={0.5}
+                          value={newLyricDuration}
+                          onChange={(e) => setNewLyricDuration(Number(e.target.value))}
+                          className="w-12 bg-[#171b24] border border-[#282f3d] px-1.5 py-0.5 rounded text-xs text-white outline-none font-mono"
+                        />
+                        <span className="text-[10px] text-neutral-500">s</span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (!newLyricText.trim()) return;
+                          const currentList = textConfig.lyrics || [];
+                          const newItem: LyricCard = {
+                            id: String(Date.now()),
+                            time: newLyricTime,
+                            duration: newLyricDuration,
+                            text: newLyricText.trim(),
+                            secondaryText: newLyricSecondary.trim() || undefined,
+                          };
+                          onUpdateText({ lyrics: [...currentList, newItem].sort((a, b) => a.time - b.time) });
+                          setNewLyricText('');
+                          setNewLyricSecondary('');
+                          setNewLyricTime((prev) => prev + newLyricDuration);
+                        }}
+                        className="ml-auto py-1 px-2.5 rounded bg-pink-600 hover:bg-pink-500 text-white text-[10px] font-semibold flex items-center gap-1 transition cursor-pointer"
+                      >
+                        <Plus size={11} />
+                        <span>Add</span>
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Existing Lyric Cards List */}
+                  {textConfig.lyrics && textConfig.lyrics.length > 0 && (
+                    <div className="space-y-1.5 max-h-48 overflow-y-auto pr-1">
+                      {textConfig.lyrics.map((card) => (
+                        <div
+                          key={card.id}
+                          className="p-2 rounded bg-[#0b0e14] border border-[#1e232d] flex items-center justify-between gap-2"
+                        >
+                          <div className="min-w-0 flex-1">
+                            <div className="flex items-center gap-2">
+                              <span className="font-mono text-[9px] px-1 py-0.5 rounded bg-pink-950/60 text-pink-300 border border-pink-800/40">
+                                {card.time.toFixed(1)}s - {(card.time + card.duration).toFixed(1)}s
+                              </span>
+                              <span className="text-xs text-white truncate font-medium">{card.text}</span>
+                            </div>
+                            {card.secondaryText && (
+                              <span className="text-[9px] text-neutral-400 truncate block mt-0.5">
+                                {card.secondaryText}
+                              </span>
+                            )}
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const updated = (textConfig.lyrics || []).filter((c) => c.id !== card.id);
+                              onUpdateText({ lyrics: updated });
+                            }}
+                            className="p-1 rounded text-neutral-500 hover:text-rose-400 hover:bg-rose-500/10 transition cursor-pointer shrink-0"
+                            title="Delete lyric card"
+                          >
+                            <Trash2 size={12} />
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
           </div>
         )}
@@ -1581,6 +2695,23 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
           );
         })()}
       </div>
+
+      <ProgrammaticWorldModal
+        isOpen={isProgrammaticModalOpen}
+        onClose={() => {
+          setIsProgrammaticModalOpen(false);
+          setEditingProgrammaticWorld(null);
+        }}
+        editingWorld={editingProgrammaticWorld}
+        onWorldSavedAndSelected={(savedWorldId) => {
+          onUpdateScene({ worldId: savedWorldId });
+        }}
+        onWorldDeleted={(deletedId) => {
+          if (sceneConfig.worldId === deletedId) {
+            onUpdateScene({ worldId: 'liquid' });
+          }
+        }}
+      />
     </aside>
   );
 };

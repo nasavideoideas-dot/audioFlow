@@ -29,6 +29,7 @@ interface ExportModalProps {
   onPrepareExportResolution: (width: number, height: number) => void;
   onResetPreviewResolution: () => void;
   getBeatPulse?: () => number;
+  onRenderOfflineFrame?: (time: number, delta: number) => Promise<void> | void;
 }
 
 export const ExportModal: React.FC<ExportModalProps> = ({
@@ -43,6 +44,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
   onPrepareExportResolution,
   onResetPreviewResolution,
   getBeatPulse,
+  onRenderOfflineFrame,
 }) => {
   const [exportProgress, setExportProgress] = useState<ExportProgress | null>(null);
   const [exporter, setExporter] = useState<VideoExporter | null>(null);
@@ -86,9 +88,11 @@ export const ExportModal: React.FC<ExportModalProps> = ({
         width,
         height,
         format: project.exportConfig.format,
+        exportMode: project.exportConfig.exportMode || 'realtime',
         audioStream,
         textConfig: project.textConfig,
         getBeatPulse,
+        renderOfflineFrame: onRenderOfflineFrame,
         onProgress: (progress) => {
           setExportProgress(progress);
           if (progress.isComplete && progress.blobUrl) {
@@ -333,6 +337,65 @@ export const ExportModal: React.FC<ExportModalProps> = ({
                     <span className="font-semibold block text-[11px]">Native Buffer</span>
                     <span className="text-[10px] text-neutral-400">{width} × {height} px (Sharp)</span>
                   </div>
+                </div>
+              </div>
+
+              {/* Export Pipeline Mode (Offline Deterministic vs Realtime) */}
+              <div>
+                <label className="text-neutral-300 font-medium block mb-1.5 flex items-center justify-between">
+                  <span>Rendering Pipeline</span>
+                  <span className="text-sky-400 font-mono text-[10px] font-semibold">
+                    {project.exportConfig.exportMode === 'offline-deterministic'
+                      ? 'Deterministic Frame-by-Frame'
+                      : 'Real-time Playback Stream'}
+                  </span>
+                </label>
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => onUpdateExportConfig({ exportMode: 'offline-deterministic' })}
+                    className={`p-2.5 rounded-xl border text-left transition cursor-pointer flex flex-col gap-1 ${
+                      project.exportConfig.exportMode === 'offline-deterministic'
+                        ? 'bg-sky-950/70 border-sky-400 text-sky-200 shadow-[0_0_15px_rgba(56,189,248,0.25)]'
+                        : 'bg-[#151922] border-[#222838] text-neutral-400 hover:border-neutral-600'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs font-semibold text-white flex items-center gap-1.5">
+                        <Sparkles size={13} className="text-sky-400" />
+                        Offline Deterministic
+                      </span>
+                      <span className="text-[9px] px-1.5 py-0.5 rounded bg-sky-500/20 text-sky-300 border border-sky-500/30 font-semibold uppercase">
+                        Studio 4K
+                      </span>
+                    </div>
+                    <span className="text-[10px] text-neutral-400 leading-tight">
+                      Exact delta rendering; bypasses GPU real-time load for zero dropped frames.
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => onUpdateExportConfig({ exportMode: 'realtime' })}
+                    className={`p-2.5 rounded-xl border text-left transition cursor-pointer flex flex-col gap-1 ${
+                      project.exportConfig.exportMode !== 'offline-deterministic'
+                        ? 'bg-sky-950/70 border-sky-400 text-sky-200 shadow-[0_0_15px_rgba(56,189,248,0.25)]'
+                        : 'bg-[#151922] border-[#222838] text-neutral-400 hover:border-neutral-600'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs font-semibold text-white flex items-center gap-1.5">
+                        <Play size={13} className="text-emerald-400" />
+                        Real-Time Playback
+                      </span>
+                      <span className="text-[9px] px-1.5 py-0.5 rounded bg-neutral-800 text-neutral-400 uppercase font-semibold">
+                        Standard
+                      </span>
+                    </div>
+                    <span className="text-[10px] text-neutral-400 leading-tight">
+                      Captures canvas directly in sync with live audio playback.
+                    </span>
+                  </button>
                 </div>
               </div>
 

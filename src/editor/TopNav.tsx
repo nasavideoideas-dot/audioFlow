@@ -16,7 +16,8 @@ import {
   Music,
 } from 'lucide-react';
 import { WorldId } from '../types';
-import { VISUAL_WORLDS } from '../scenes/sceneRegistry';
+import { VISUAL_WORLDS, getAllVisualWorlds, findWorldMetadata } from '../scenes/sceneRegistry';
+import { subscribeProgrammaticWorlds } from '../scenes/programmaticWorldStorage';
 import { PRESETS } from '../presets/presetsData';
 import { DEMO_TRACKS } from '../audio/demoTracks';
 
@@ -90,7 +91,16 @@ export const TopNav: React.FC<TopNavProps> = ({
     return () => document.removeEventListener('pointerdown', handlePointerDown);
   }, []);
 
-  const activeWorld = VISUAL_WORLDS.find((w) => w.id === activeWorldId) || VISUAL_WORLDS[0];
+  const [allWorlds, setAllWorlds] = useState(() => getAllVisualWorlds());
+
+  useEffect(() => {
+    const unsubscribe = subscribeProgrammaticWorlds(() => {
+      setAllWorlds(getAllVisualWorlds());
+    });
+    return unsubscribe;
+  }, []);
+
+  const activeWorld = findWorldMetadata(activeWorldId) || allWorlds[0] || VISUAL_WORLDS[0];
   const activePreset = PRESETS.find((p) => p.id === activePresetId) || PRESETS[0];
 
   const handleFinishNameEdit = () => {
@@ -228,7 +238,7 @@ export const TopNav: React.FC<TopNavProps> = ({
               <div className="px-3 py-1 text-[10px] uppercase font-mono tracking-wider text-neutral-500 border-b border-[#1c2230] mb-1">
                 Visual Worlds
               </div>
-              {VISUAL_WORLDS.map((w) => (
+              {allWorlds.map((w) => (
                 <button
                   key={w.id}
                   onClick={() => {
@@ -240,7 +250,14 @@ export const TopNav: React.FC<TopNavProps> = ({
                   }`}
                 >
                   <div className="flex items-center justify-between">
-                    <span>{w.name}</span>
+                    <div className="flex items-center gap-1.5">
+                      <span>{w.name}</span>
+                      {w.isProgrammatic && (
+                        <span className="text-[8px] font-mono px-1 py-0.2 rounded bg-sky-950/80 text-sky-400 border border-sky-500/30">
+                          CODE
+                        </span>
+                      )}
+                    </div>
                     <span className="text-[10px] text-neutral-500">{w.category}</span>
                   </div>
                   <span className="text-[10px] text-neutral-500 truncate">{w.tagline}</span>

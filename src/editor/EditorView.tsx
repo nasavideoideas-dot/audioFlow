@@ -22,9 +22,9 @@ import { AudioMappingModal } from './AudioMappingModal';
 import { ProjectsModal } from '../components/ProjectsModal';
 import { ExportModal } from './ExportModal';
 import { ShaderLibraryModal } from './ShaderLibraryModal';
-import { Globe, Upload, Tv, Smartphone, Square, Maximize2 } from 'lucide-react';
+import { Globe, Upload, Tv, Smartphone, Square, Maximize2, RotateCcw } from 'lucide-react';
 import { SceneManager } from '../renderer/SceneManager';
-import { VISUAL_WORLDS } from '../scenes/sceneRegistry';
+import { VISUAL_WORLDS, findWorldMetadata } from '../scenes/sceneRegistry';
 import { TextOverlay } from './TextOverlay';
 
 interface EditorViewProps {
@@ -48,6 +48,10 @@ export const EditorView: React.FC<EditorViewProps> = ({
   // Viewport Aspect Ratio Framing State
   const [viewportFraming, setViewportFraming] = useState<'match-export' | '16:9' | '9:16' | '1:1' | 'full'>('match-export');
   const dragCounterRef = useRef(0);
+
+  // WebGL Context Loss & Recovery States
+  const [webglError, setWebglError] = useState<string | null>(null);
+  const [canvasKey, setCanvasKey] = useState(0);
 
   // Project state - restored from browser localStorage if available
   const [project, setProject] = useState<Project>(() => {
@@ -212,15 +216,38 @@ export const EditorView: React.FC<EditorViewProps> = ({
     const canvas = canvasRef.current;
     if (!canvas) return;
 
-    const manager = new SceneManager(canvas);
-    sceneManagerRef.current = manager;
-    manager.setWorld(project.sceneConfig.worldId);
+    let manager: SceneManager | null = null;
+    try {
+      manager = new SceneManager(canvas);
+      sceneManagerRef.current = manager;
+      manager.setWorld(project.sceneConfig.worldId);
+      setWebglError(null);
+    } catch (err: any) {
+      console.error('Failed to initialize 3D SceneManager:', err);
+      const msg = err?.message || 'WebGL context could not be created by the browser.';
+      setWebglError(msg);
+      return;
+    }
+
+    // Context loss & restoration event listeners
+    const onContextLost = () => {
+      setWebglError('WebGL context was suspended or lost by your browser GPU.');
+    };
+    const onContextRestored = () => {
+      setWebglError(null);
+      if (sceneManagerRef.current) {
+        sceneManagerRef.current.setWorld(projectRef.current.sceneConfig.worldId);
+      }
+    };
+
+    window.addEventListener('audioflow:webgl-context-lost', onContextLost);
+    window.addEventListener('audioflow:webgl-context-restored', onContextRestored);
 
     // Resize observer
     const resizeObserver = new ResizeObserver((entries) => {
       for (const entry of entries) {
         const { width, height } = entry.contentRect;
-        manager.resize(width, height);
+        manager?.resize(width, height);
       }
     });
     resizeObserver.observe(canvas.parentElement || canvas);
@@ -244,7 +271,7 @@ export const EditorView: React.FC<EditorViewProps> = ({
       const targets = mappingEngineRef.current.evaluate(features);
 
       // Render Three.js frame
-      if (sceneManagerRef.current) {
+      if (sceneManagerRef.current && !sceneManagerRef.current.isContextLost) {
         sceneManagerRef.current.render(
           features,
           targets,
@@ -262,14 +289,18 @@ export const EditorView: React.FC<EditorViewProps> = ({
     animationFrameIdRef.current = requestAnimationFrame(loop);
 
     return () => {
+      window.removeEventListener('audioflow:webgl-context-lost', onContextLost);
+      window.removeEventListener('audioflow:webgl-context-restored', onContextRestored);
       if (animationFrameIdRef.current) {
         cancelAnimationFrame(animationFrameIdRef.current);
       }
       resizeObserver.disconnect();
-      manager.dispose();
+      if (manager) {
+        manager.dispose();
+      }
       sceneManagerRef.current = null;
     };
-  }, []);
+  }, [canvasKey]);
 
   // Update active 3D world when worldId changes
   useEffect(() => {
@@ -509,7 +540,7 @@ export const EditorView: React.FC<EditorViewProps> = ({
             <div className="flex items-center gap-2 px-3 py-1.5 rounded-lg bg-black/60 backdrop-blur-md border border-white/10 text-xs text-white/90 shadow-lg select-none">
               <Globe className="w-3.5 h-3.5 text-sky-400" />
               <span className="font-medium">
-                {VISUAL_WORLDS.find((w) => w.id === project.sceneConfig.worldId)?.name || 'Custom World'}
+                {findWorldMetadata(project.sceneConfig.worldId)?.name || 'Custom World'}
               </span>
               {project.sceneConfig.worldId === 'shader-library' && project.sceneConfig.shaderTemplate?.activeTemplate && (
                 <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-sky-500/20 text-sky-300 border border-sky-400/30 uppercase">
@@ -648,10 +679,35 @@ export const EditorView: React.FC<EditorViewProps> = ({
             }`}
           >
             <canvas
+              key={canvasKey}
               ref={canvasRef}
               id="three-visualizer-canvas"
               className="w-full h-full block cursor-grab active:cursor-grabbing"
             />
+
+            {/* WebGL Context Loss / Error Recovery Overlay */}
+            {webglError && (
+              <div className="absolute inset-0 z-40 bg-[#07080b]/92 backdrop-blur-md flex flex-col items-center justify-center p-6 text-center animate-fade-in">
+                <div className="w-12 h-12 rounded-full bg-amber-500/15 border border-amber-500/30 flex items-center justify-center mb-3 text-amber-400">
+                  <RotateCcw size={22} className="animate-spin duration-1000" />
+                </div>
+                <h3 className="text-base font-semibold text-white mb-1.5">3D Graphics Context Reset</h3>
+                <p className="text-xs text-neutral-400 max-w-sm mb-4 leading-relaxed">
+                  The browser or GPU driver temporarily paused the 3D canvas. Click below to reinitialize the graphics engine.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setWebglError(null);
+                    setCanvasKey((k) => k + 1);
+                  }}
+                  className="px-4 py-2 bg-indigo-600 hover:bg-indigo-500 active:scale-95 text-white rounded-lg text-xs font-semibold shadow-lg shadow-indigo-600/30 transition flex items-center gap-2 cursor-pointer"
+                >
+                  <RotateCcw size={14} />
+                  <span>Reinitialize 3D Engine</span>
+                </button>
+              </div>
+            )}
 
             {/* Text Overlay */}
             <TextOverlay config={project.textConfig} beatPulse={currentBeatPulse} />
@@ -817,6 +873,21 @@ export const EditorView: React.FC<EditorViewProps> = ({
           sceneManagerRef.current?.resetPreviewResolution(w, h);
         }}
         getBeatPulse={() => currentBeatPulse}
+        onRenderOfflineFrame={async (simTime, delta) => {
+          if (!sceneManagerRef.current) return;
+          const currentProject = projectRef.current;
+          const features = audioEngine.getFeaturesAtTime(simTime, currentProject.audioSensitivities);
+          const targets = mappingEngineRef.current.evaluate(features);
+          sceneManagerRef.current.render(
+            features,
+            targets,
+            delta,
+            simTime,
+            currentProject.sceneConfig,
+            currentProject.motionConfig,
+            currentProject.effectsConfig
+          );
+        }}
       />
 
       {/* Hidden File Input for Audio Upload */}

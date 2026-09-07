@@ -117,6 +117,7 @@ export const ShaderLibraryModal: React.FC<ShaderLibraryModalProps> = ({
 
   const [isCustomModalOpen, setIsCustomModalOpen] = useState(false);
   const [editingCustomTemplate, setEditingCustomTemplate] = useState<ShaderTemplateDefinition | null>(null);
+  const [templateToDelete, setTemplateToDelete] = useState<ShaderTemplateDefinition | null>(null);
 
   useEffect(() => {
     const handleCustomUpdate = () => {
@@ -217,12 +218,26 @@ export const ShaderLibraryModal: React.FC<ShaderLibraryModalProps> = ({
 
   const handleDeleteCustomTemplate = (e: React.MouseEvent, tmpl: ShaderTemplateDefinition) => {
     e.stopPropagation();
-    if (window.confirm(`Delete custom template "${tmpl.name}"?`)) {
-      deleteCustomShaderTemplate(tmpl.id);
-      if (activeTemplateId === tmpl.id) {
-        handleSelectTemplate(allTemplates.find((t) => t.id === 'pulse') || allTemplates[0]);
-      }
+    setTemplateToDelete(tmpl);
+  };
+
+  const confirmDeleteTemplate = () => {
+    if (!templateToDelete) return;
+    deleteCustomShaderTemplate(templateToDelete.id);
+    const updated = getAllShaderTemplates();
+    setAllTemplates(updated);
+    if (activeTemplateId === templateToDelete.id) {
+      const fallback =
+        updated.find((t) => t.id !== templateToDelete.id && t.id === 'crystal-mandala') ||
+        updated.find((t) => t.id !== templateToDelete.id && t.id === 'pulse') ||
+        updated.find((t) => t.id !== templateToDelete.id) ||
+        updated[0];
+      if (fallback) handleSelectTemplate(fallback);
     }
+    setStatusMessage(`Deleted custom shader "${templateToDelete.name}"`);
+    setApplyStatus('applied');
+    setTimeout(() => setApplyStatus('idle'), 3000);
+    setTemplateToDelete(null);
   };
 
   const handleDuplicateCustomTemplate = (e: React.MouseEvent, tmpl: ShaderTemplateDefinition) => {
@@ -1283,12 +1298,76 @@ export const ShaderLibraryModal: React.FC<ShaderLibraryModalProps> = ({
         setApplyStatus('applied');
         setTimeout(() => setApplyStatus('idle'), 3500);
       }}
+      onDeleted={(deletedId) => {
+        const updated = getAllShaderTemplates();
+        setAllTemplates(updated);
+        if (activeTemplateId === deletedId) {
+          const fallback =
+            updated.find((t) => t.id !== deletedId && t.id === 'crystal-mandala') ||
+            updated.find((t) => t.id !== deletedId && t.id === 'pulse') ||
+            updated.find((t) => t.id !== deletedId) ||
+            updated[0];
+          if (fallback) handleSelectTemplate(fallback);
+        }
+        setStatusMessage('Deleted custom shader template');
+        setApplyStatus('applied');
+        setTimeout(() => setApplyStatus('idle'), 3000);
+      }}
       editingTemplate={editingCustomTemplate}
       currentGlsl={{
         vertex: tempCustomVert,
         fragment: tempCustomFrag,
       }}
     />
+
+    {/* Delete Confirmation Modal Overlay */}
+    {templateToDelete && (
+      <div
+        id="delete-shader-confirmation-backdrop"
+        className="fixed inset-0 z-[120] flex items-center justify-center p-4 bg-black/80 backdrop-blur-md pointer-events-auto"
+        onClick={() => setTemplateToDelete(null)}
+      >
+        <div
+          id="delete-shader-confirmation-modal"
+          className="w-full max-w-md p-5 rounded-2xl bg-[#121622] border border-rose-500/40 shadow-2xl flex flex-col gap-4 text-left"
+          onClick={(e) => e.stopPropagation()}
+        >
+          <div className="flex items-start gap-3">
+            <div className="p-2.5 rounded-xl bg-rose-500/20 border border-rose-500/30 text-rose-400 shrink-0">
+              <Trash2 className="w-5 h-5" />
+            </div>
+            <div className="space-y-1">
+              <h4 className="text-sm font-semibold text-white">
+                Delete Custom Shader?
+              </h4>
+              <p className="text-xs text-neutral-300 leading-relaxed">
+                Are you sure you want to permanently delete{' '}
+                <span className="font-semibold text-white">"{templateToDelete.name}"</span>?
+                This will remove it from your browser's local storage.
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-center justify-end gap-2.5 pt-2 border-t border-white/10">
+            <button
+              type="button"
+              onClick={() => setTemplateToDelete(null)}
+              className="px-4 py-2 rounded-xl text-xs font-medium text-neutral-300 hover:text-white bg-white/5 hover:bg-white/10 transition cursor-pointer"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              onClick={confirmDeleteTemplate}
+              className="flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-semibold bg-rose-600 hover:bg-rose-500 text-white shadow-lg shadow-rose-600/30 transition cursor-pointer"
+            >
+              <Trash2 className="w-3.5 h-3.5" />
+              <span>Delete Shader</span>
+            </button>
+          </div>
+        </div>
+      </div>
+    )}
   </>
 );
 };
