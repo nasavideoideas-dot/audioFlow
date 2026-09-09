@@ -123,7 +123,7 @@ export class AudioAnalyzer {
     for (let i = 1; i <= bassEndBin; i++) {
       bassSum += this.floatFreqData[i];
     }
-    const rawBass = Math.min(1.0, (bassSum / bassEndBin) * 1.75 * sensitivities.bassSensitivity);
+    const rawBass = (bassSum / bassEndBin) * 1.75 * sensitivities.bassSensitivity;
 
     // Low-Mid: ~250 - 600 Hz
     const lowMidEndBin = Math.max(bassEndBin + 1, Math.min(binCount - 1, Math.floor(600 / hzPerBin)));
@@ -131,7 +131,7 @@ export class AudioAnalyzer {
     for (let i = bassEndBin; i < lowMidEndBin; i++) {
       lowMidSum += this.floatFreqData[i];
     }
-    const rawLowMid = Math.min(1.0, (lowMidSum / Math.max(1, lowMidEndBin - bassEndBin)) * 2.1 * sensitivities.midSensitivity);
+    const rawLowMid = (lowMidSum / Math.max(1, lowMidEndBin - bassEndBin)) * 2.1 * sensitivities.midSensitivity;
 
     // Mid: ~600 - 2500 Hz
     const midEndBin = Math.max(lowMidEndBin + 1, Math.min(binCount - 1, Math.floor(2500 / hzPerBin)));
@@ -139,7 +139,7 @@ export class AudioAnalyzer {
     for (let i = lowMidEndBin; i < midEndBin; i++) {
       midSum += this.floatFreqData[i];
     }
-    const rawMid = Math.min(1.0, (midSum / Math.max(1, midEndBin - lowMidEndBin)) * 2.5 * sensitivities.midSensitivity);
+    const rawMid = (midSum / Math.max(1, midEndBin - lowMidEndBin)) * 2.5 * sensitivities.midSensitivity;
 
     // High-Mid: ~2500 - 6000 Hz
     const highMidEndBin = Math.max(midEndBin + 1, Math.min(binCount - 1, Math.floor(6000 / hzPerBin)));
@@ -147,7 +147,7 @@ export class AudioAnalyzer {
     for (let i = midEndBin; i < highMidEndBin; i++) {
       highMidSum += this.floatFreqData[i];
     }
-    const rawHighMid = Math.min(1.0, (highMidSum / Math.max(1, highMidEndBin - midEndBin)) * 3.2 * sensitivities.trebleSensitivity);
+    const rawHighMid = (highMidSum / Math.max(1, highMidEndBin - midEndBin)) * 3.2 * sensitivities.trebleSensitivity;
 
     // Treble: ~6000 - 16000 Hz
     const trebleEndBin = Math.max(highMidEndBin + 1, Math.min(binCount - 1, Math.floor(16000 / hzPerBin)));
@@ -155,7 +155,7 @@ export class AudioAnalyzer {
     for (let i = highMidEndBin; i < trebleEndBin; i++) {
       trebleSum += this.floatFreqData[i];
     }
-    const rawTreble = Math.min(1.0, (trebleSum / Math.max(1, trebleEndBin - highMidEndBin)) * 4.0 * sensitivities.trebleSensitivity);
+    const rawTreble = (trebleSum / Math.max(1, trebleEndBin - highMidEndBin)) * 4.0 * sensitivities.trebleSensitivity;
 
     // Asymmetric Attack/Release Smoothing for each band
     this.bassSmooth += (rawBass - this.bassSmooth) * (rawBass > this.bassSmooth ? attackAlpha : releaseAlpha);
@@ -192,7 +192,7 @@ export class AudioAnalyzer {
     if (this.beatHoldFrames > 0) {
       this.beatHoldFrames--;
     } else if (instantBeatScore > dynamicThreshold && instantBeatScore > this.bassSmooth * 0.88) {
-      this.beatPulse = 1.0;
+      this.beatPulse = Math.min(2.0, 1.0 * Math.max(0.6, sensitivities.beatSensitivity));
       this.beatHoldFrames = 4; // prevent double trigger on same transient
     }
 
@@ -205,14 +205,14 @@ export class AudioAnalyzer {
     const normOnset = Math.min(1.0, instantFlux * 9.0);
 
     return {
-      bassValue: Math.min(1.0, Math.max(0, this.bassSmooth)),
-      lowMidValue: Math.min(1.0, Math.max(0, this.lowMidSmooth)),
-      midValue: Math.min(1.0, Math.max(0, this.midSmooth)),
-      highMidValue: Math.min(1.0, Math.max(0, this.highMidSmooth)),
-      trebleValue: Math.min(1.0, Math.max(0, this.trebleSmooth)),
-      energyValue: Math.min(1.0, Math.max(0, this.energySmooth * 2.2)),
+      bassValue: Math.min(2.5, Math.max(0, this.bassSmooth)),
+      lowMidValue: Math.min(2.5, Math.max(0, this.lowMidSmooth)),
+      midValue: Math.min(2.5, Math.max(0, this.midSmooth)),
+      highMidValue: Math.min(2.5, Math.max(0, this.highMidSmooth)),
+      trebleValue: Math.min(2.5, Math.max(0, this.trebleSmooth)),
+      energyValue: Math.min(2.5, Math.max(0, this.energySmooth * 2.2)),
       peakEnergy: Math.min(1.0, peak),
-      beatPulse: Math.min(1.0, Math.max(0, this.beatPulse)),
+      beatPulse: Math.min(2.5, Math.max(0, this.beatPulse)),
       onsetValue: normOnset,
       spectrum: this.smoothedSpectrum,
       waveform: this.floatTimeData,

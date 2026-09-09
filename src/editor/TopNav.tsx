@@ -46,7 +46,7 @@ interface TopNavProps {
   isSettingsOpen: boolean;
 }
 
-export const TopNav: React.FC<TopNavProps> = ({
+export const TopNav: React.FC<TopNavProps> = React.memo(({
   projectName,
   activeWorldId,
   activePresetId,
@@ -457,5 +457,5 @@ export const TopNav: React.FC<TopNavProps> = ({
       </div>
     </header>
   );
-};
+});
 

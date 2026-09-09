@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import { ProgrammaticWorldScriptInstance } from '../scenes/programmaticWorldTypes';
 import { SceneRenderContext } from '../scenes/BaseScene';
+import { AudioSensitivities, MotionConfig } from '../types';
 
 interface ProgrammaticPreviewViewportProps {
   code: string;
@@ -25,6 +26,8 @@ interface ProgrammaticPreviewViewportProps {
   showAudioControls?: boolean;
   interactiveCamera?: boolean;
   onCameraChange?: (fov: number, distance: number) => void;
+  audioSensitivities?: AudioSensitivities;
+  motionConfig?: MotionConfig;
 }
 
 export const ProgrammaticPreviewViewport: React.FC<ProgrammaticPreviewViewportProps> = ({
@@ -36,9 +39,19 @@ export const ProgrammaticPreviewViewport: React.FC<ProgrammaticPreviewViewportPr
   showAudioControls = true,
   interactiveCamera = true,
   onCameraChange,
+  audioSensitivities,
+  motionConfig,
 }) => {
   const containerRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
+
+  const audioSensitivitiesRef = useRef(audioSensitivities);
+  audioSensitivitiesRef.current = audioSensitivities;
+
+  const motionConfigRef = useRef(motionConfig);
+  motionConfigRef.current = motionConfig;
+
+  const simulatedTimeRef = useRef(0);
 
   const [isPlayingAudio, setIsPlayingAudio] = useState(true);
   const [testPulseActive, setTestPulseActive] = useState(false);
@@ -61,10 +74,20 @@ export const ProgrammaticPreviewViewport: React.FC<ProgrammaticPreviewViewportPr
     radius: cameraDistance,
   });
 
+  const cameraRef = useRef<THREE.PerspectiveCamera | null>(null);
+
   // Keep radius in sync with cameraDistance prop
   useEffect(() => {
     sphericalRef.current.radius = cameraDistance;
   }, [cameraDistance]);
+
+  // Keep camera FOV in sync dynamically without rebuilding WebGL context
+  useEffect(() => {
+    if (cameraRef.current) {
+      cameraRef.current.fov = cameraFov;
+      cameraRef.current.updateProjectionMatrix();
+    }
+  }, [cameraFov]);
 
   const isDraggingRef = useRef(false);
   const previousMousePosRef = useRef({ x: 0, y: 0 });
@@ -111,6 +134,7 @@ export const ProgrammaticPreviewViewport: React.FC<ProgrammaticPreviewViewportPr
       scene.fog = new THREE.FogExp2(0x06080d, 0.025);
 
       camera = new THREE.PerspectiveCamera(cameraFov, width / height, 0.1, 100);
+      cameraRef.current = camera;
 
       // Dedicated World Group
       worldGroup = new THREE.Group();
@@ -170,8 +194,26 @@ export const ProgrammaticPreviewViewport: React.FC<ProgrammaticPreviewViewportPr
         fpsTimer = now;
       }
 
+      // Fetch live user sensitivity & motion configs
+      const curSens = audioSensitivitiesRef.current;
+      const curMotion = motionConfigRef.current;
+
+      const speed = curMotion?.speed ?? 1.0;
+      const intensity = curMotion?.intensity ?? 1.0;
+      const depth = curMotion?.depth ?? 1.0;
+      const distortion = curMotion?.distortion ?? 1.0;
+      const cameraMovement = curMotion?.cameraMovement ?? 1.0;
+
+      const bassSens = curSens?.bassSensitivity ?? 1.0;
+      const midSens = curSens?.midSensitivity ?? 1.0;
+      const trebleSens = curSens?.trebleSensitivity ?? 1.0;
+      const beatSens = curSens?.beatSensitivity ?? 1.0;
+
+      const effectiveDelta = delta * speed;
+      simulatedTimeRef.current += effectiveDelta;
+      const t = simulatedTimeRef.current;
+
       // Compute simulated audio signals
-      const t = now * 0.001;
       const bpm = 124;
       const beatInterval = 60 / bpm;
       const beatPhase = (t % beatInterval) / beatInterval;
@@ -181,10 +223,16 @@ export const ProgrammaticPreviewViewport: React.FC<ProgrammaticPreviewViewportPr
       const pulseDecay = Math.max(0, pulseTriggerRef.current - delta * 4);
       pulseTriggerRef.current = pulseDecay;
 
-      const activePulse = isPlayingAudio ? Math.max(naturalPulse, pulseDecay) : pulseDecay;
-      const baseBass = isPlayingAudio ? 0.35 + 0.65 * activePulse : pulseDecay;
-      const baseMid = isPlayingAudio ? 0.4 + 0.35 * Math.sin(t * 2.8) : 0.05;
-      const baseTreble = isPlayingAudio ? 0.3 + 0.4 * Math.cos(t * 5.2) * (0.6 + 0.4 * activePulse) : 0.05;
+      const basePulse = isPlayingAudio ? Math.max(naturalPulse, pulseDecay) : pulseDecay;
+      const activePulse = basePulse * beatSens * intensity;
+
+      const rawBass = isPlayingAudio ? 0.35 + 0.65 * basePulse : pulseDecay;
+      const rawMid = isPlayingAudio ? 0.4 + 0.35 * Math.sin(t * 2.8) : 0.05;
+      const rawTreble = isPlayingAudio ? 0.3 + 0.4 * Math.cos(t * 5.2) * (0.6 + 0.4 * basePulse) : 0.05;
+
+      const baseBass = rawBass * bassSens * intensity;
+      const baseMid = rawMid * midSens * intensity;
+      const baseTreble = rawTreble * trebleSens * intensity;
 
       // Update frequency mock buffer
       for (let i = 0; i < 64; i++) {
@@ -195,10 +243,10 @@ export const ProgrammaticPreviewViewport: React.FC<ProgrammaticPreviewViewportPr
       // Update state for UI meter
       if (frameCount % 6 === 0) {
         setLiveSignals({
-          bass: baseBass,
-          mid: baseMid,
-          treble: baseTreble,
-          beat: activePulse,
+          bass: Math.min(1.0, baseBass),
+          mid: Math.min(1.0, baseMid),
+          treble: Math.min(1.0, baseTreble),
+          beat: Math.min(1.0, activePulse),
         });
       }
 
@@ -208,6 +256,15 @@ export const ProgrammaticPreviewViewport: React.FC<ProgrammaticPreviewViewportPr
       camera.position.y = sph.radius * Math.cos(sph.phi);
       camera.position.z = sph.radius * Math.sin(sph.phi) * Math.cos(sph.theta);
       camera.lookAt(0, 0, 0);
+
+      // Apply world group depth parallax, distortion, and camera movement sway
+      worldGroup.position.z = (depth - 1.0) * 1.5;
+      const camReaction = cameraMovement * intensity;
+      worldGroup.rotation.x = Math.sin(t * 0.2) * 0.1 * camReaction;
+      worldGroup.rotation.z = Math.cos(t * 0.15) * 0.07 * camReaction;
+
+      // Keep world group scale uniform and true to geometry without axis-distorting stretching
+      worldGroup.scale.set(1.0, 1.0, 1.0);
 
       // Construct Mock SceneRenderContext
       const mockContext: SceneRenderContext = {
@@ -227,11 +284,24 @@ export const ProgrammaticPreviewViewport: React.FC<ProgrammaticPreviewViewportPr
           duration: 180,
           isPlaying: isPlayingAudio,
         },
-        targets: {} as any,
-        delta,
+        targets: {
+          scalePulse: 1.0,
+          rotation: 1.0,
+          particleSpeed: 1.0,
+          deformation: 1.0,
+          cameraMotion: 1.0,
+          glowIntensity: 1.0,
+        } as any,
+        delta: effectiveDelta,
         elapsedTime: t,
         config: { worldId: 'preview' } as any,
-        motion: { speed: 1.0 } as any,
+        motion: {
+          speed,
+          intensity,
+          depth,
+          distortion,
+          cameraMovement,
+        } as any,
         effects: {} as any,
         camera,
         frequencyData: freqData,
@@ -311,9 +381,10 @@ export const ProgrammaticPreviewViewport: React.FC<ProgrammaticPreviewViewportPr
         });
       }
 
+      cameraRef.current = null;
       renderer?.dispose();
     };
-  }, [code, cameraFov, isPlayingAudio, wireframeMode]);
+  }, [code, isPlayingAudio, wireframeMode]);
 
   // Mouse interaction for camera orbit
   const handleMouseDown = (e: React.MouseEvent) => {

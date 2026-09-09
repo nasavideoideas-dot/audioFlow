@@ -9,6 +9,8 @@ export class ProgrammaticCustomScene implements IVisualScene {
   private fallbackMesh: THREE.Mesh | null = null;
   public hasError: boolean = false;
   public errorMessage: string | null = null;
+  private customTime: number = 0;
+  private scaledFreqBuffer: Float32Array | null = null;
 
   constructor(definition: ProgrammaticWorldDefinition) {
     this.definition = definition;
@@ -41,9 +43,70 @@ export class ProgrammaticCustomScene implements IVisualScene {
   }
 
   public update(ctx: SceneRenderContext): void {
+    const motionSpeed = ctx.motion?.speed ?? 1.0;
+    const motionIntensity = ctx.motion?.intensity ?? 1.0;
+    const motionDistortion = ctx.motion?.distortion ?? 1.0;
+    const motionDepth = ctx.motion?.depth ?? 1.0;
+    const cameraMovement = (ctx.motion?.cameraMovement ?? 1.0) * motionIntensity;
+
+    // Simulation speed modulation
+    const effectiveDelta = ctx.delta * motionSpeed;
+    this.customTime += effectiveDelta;
+
+    // Depth parallax on world group
+    this.group.position.z = (motionDepth - 1.0) * 1.5;
+
+    // Camera movement reaction & kinetic sway on root group (honors auto-orbit setting)
+    const isAutoOrbit = ctx.config?.cameraAutoOrbit !== false;
+    const camReaction = isAutoOrbit ? cameraMovement * (ctx.targets?.cameraMotion ?? 1.0) : 0;
+    this.group.rotation.x = isAutoOrbit ? Math.sin(this.customTime * 0.2) * 0.1 * camReaction : 0;
+    this.group.rotation.z = isAutoOrbit ? Math.cos(this.customTime * 0.15) * 0.07 * camReaction : 0;
+
+    // Keep world group scale uniform and true to geometry without axis-distorting stretching
+    this.group.scale.set(1.0, 1.0, 1.0);
+
+    // Audio values modulated by motion intensity & mapping targets
+    const effectiveBass = (ctx.bass ?? ctx.features?.bassValue ?? 0) * motionIntensity * (ctx.targets?.deformation ?? 1.0);
+    const effectiveMid = (ctx.mid ?? ctx.features?.midValue ?? 0) * motionIntensity * (ctx.targets?.rotation ?? 1.0);
+    const effectiveTreble = (ctx.treble ?? ctx.features?.trebleValue ?? 0) * motionIntensity * (1.0 + (ctx.targets?.glowIntensity ?? 0) * 0.3);
+    const effectiveBeatPulse = (ctx.beatPulse ?? ctx.features?.beatPulse ?? 0) * motionIntensity * (ctx.targets?.scalePulse ?? 1.0);
+    const effectiveEnergy = (ctx.energy ?? ctx.features?.energyValue ?? 0) * motionIntensity;
+
+    // Frequency spectrum buffer scaled by motion intensity
+    let scaledFreq = ctx.frequencyData;
+    if (scaledFreq && Math.abs(motionIntensity - 1.0) > 0.01) {
+      if (!this.scaledFreqBuffer || this.scaledFreqBuffer.length !== scaledFreq.length) {
+        this.scaledFreqBuffer = new Float32Array(scaledFreq.length);
+      }
+      for (let i = 0; i < scaledFreq.length; i++) {
+        this.scaledFreqBuffer[i] = scaledFreq[i] * motionIntensity;
+      }
+      scaledFreq = this.scaledFreqBuffer;
+    }
+
+    const scriptCtx: SceneRenderContext = {
+      ...ctx,
+      delta: effectiveDelta,
+      elapsedTime: this.customTime,
+      bass: effectiveBass,
+      mid: effectiveMid,
+      treble: effectiveTreble,
+      beatPulse: effectiveBeatPulse,
+      energy: effectiveEnergy,
+      frequencyData: scaledFreq,
+      motion: {
+        ...ctx.motion,
+        speed: motionSpeed,
+        intensity: motionIntensity,
+        distortion: motionDistortion,
+        depth: motionDepth,
+        cameraMovement: ctx.motion?.cameraMovement ?? 1.0,
+      },
+    };
+
     if (this.instance && typeof this.instance.update === 'function' && !this.hasError) {
       try {
-        this.instance.update(ctx, THREE);
+        this.instance.update(scriptCtx, THREE);
       } catch (err: any) {
         if (!this.hasError) {
           this.hasError = true;
@@ -54,10 +117,9 @@ export class ProgrammaticCustomScene implements IVisualScene {
       }
     } else if (this.fallbackMesh) {
       // Gentle audio-reactive fallback animation
-      const { delta, bass, beatPulse } = ctx;
-      this.fallbackMesh.rotation.x += delta * (0.8 + bass * 1.5);
-      this.fallbackMesh.rotation.y += delta * (1.2 + bass * 1.0);
-      const s = 1.0 + beatPulse * 0.35 + bass * 0.2;
+      this.fallbackMesh.rotation.x += effectiveDelta * (0.8 + effectiveBass * 1.5);
+      this.fallbackMesh.rotation.y += effectiveDelta * (1.2 + effectiveBass * 1.0);
+      const s = 1.0 + effectiveBeatPulse * 0.35 + effectiveBass * 0.2;
       this.fallbackMesh.scale.setScalar(s);
     }
   }
@@ -76,15 +138,29 @@ export class ProgrammaticCustomScene implements IVisualScene {
   }
 
   public getCameraHint(): { fov?: number; distance?: number; target?: THREE.Vector3 } {
+    if (this.definition.cameraFov || this.definition.cameraDistance) {
+      return {
+        fov: this.definition.cameraFov || 45,
+        distance: this.definition.cameraDistance || 6.5,
+        target: new THREE.Vector3(0, 0, 0),
+      };
+    }
     if (this.instance?.getCameraHint) {
       try {
         const hint = this.instance.getCameraHint();
-        if (hint) return hint;
+        if (hint) {
+          return {
+            fov: hint.fov || 45,
+            distance: hint.distance || 6.5,
+            target: hint.target || new THREE.Vector3(0, 0, 0),
+          };
+        }
       } catch {}
     }
     return {
-      fov: this.definition.cameraFov || 45,
-      distance: this.definition.cameraDistance || 6.5,
+      fov: 45,
+      distance: 6.5,
+      target: new THREE.Vector3(0, 0, 0),
     };
   }
 

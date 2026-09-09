@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { IVisualScene, SceneRenderContext } from './BaseScene';
+import { getSoftParticleTexture } from '../utils/particleTexture';
 
 export class OrbitalScene implements IVisualScene {
   public group = new THREE.Group();
@@ -11,18 +12,36 @@ export class OrbitalScene implements IVisualScene {
   private particleGeometry: THREE.BufferGeometry | null = null;
   private particleMaterial: THREE.PointsMaterial | null = null;
 
-  private particleCount = 2800;
-  private baseRadii: Float32Array = new Float32Array(0);
-  private angles: Float32Array = new Float32Array(0);
-  private speeds: Float32Array = new Float32Array(0);
-  private inclinations: Float32Array = new Float32Array(0);
-  private yOffsets: Float32Array = new Float32Array(0);
+  // 3,200 particles total (optimized for buttery 60 FPS without GPU/CPU lag):
+  // - 1,800 Accretion Ring particles (concentric resonant lanes)
+  // - 1,000 3D Surrounding Celestial Halo / Swarm particles (full spherical enveloping orbits)
+  // - 400 Outer Stardust / Comet particles (expanded space visible on wide camera framing)
+  private totalParticles = 3200;
+  private ringCount = 1800;
+  private haloCount = 1000;
+  private starCount = 400;
+
+  // Particle simulation buffers
+  private pRadii: Float32Array = new Float32Array(0);
+  private pAngles: Float32Array = new Float32Array(0);
+  private pSpeeds: Float32Array = new Float32Array(0);
+  private pInclinations: Float32Array = new Float32Array(0);
+  private pNodes: Float32Array = new Float32Array(0);
+  private pYOffsets: Float32Array = new Float32Array(0);
+  private pTypes: Uint8Array = new Uint8Array(0); // 0 = ring, 1 = 3d halo, 2 = outer star
+
+  // Precomputed orbit trigonometry to eliminate thousands of Math.cos/sin calls per frame
+  private pCosInc: Float32Array = new Float32Array(0);
+  private pSinInc: Float32Array = new Float32Array(0);
+  private pCosNode: Float32Array = new Float32Array(0);
+  private pSinNode: Float32Array = new Float32Array(0);
+  private pSinRingInc: Float32Array = new Float32Array(0);
 
   private time = 0;
 
   public init(renderer: THREE.WebGLRenderer, scene: THREE.Scene) {
-    // 1. Central Hero Core
-    const coreGeo = new THREE.IcosahedronGeometry(1.2, 3);
+    // 1. Central Hero Planetary Core (smooth sphere so it never exhibits faceted polygon distortion)
+    const coreGeo = new THREE.SphereGeometry(0.8, 48, 48);
     this.coreMaterial = new THREE.MeshStandardMaterial({
       color: 0x1e1b4b,
       roughness: 0.15,
@@ -33,8 +52,8 @@ export class OrbitalScene implements IVisualScene {
     this.coreMesh = new THREE.Mesh(coreGeo, this.coreMaterial);
     this.group.add(this.coreMesh);
 
-    // Inner wireframe lattice
-    const wireGeo = new THREE.IcosahedronGeometry(1.3, 1);
+    // Inner wireframe lattice (framing shell with radius safely outside core to prevent facet clipping)
+    const wireGeo = new THREE.IcosahedronGeometry(0.92, 2);
     const wireMat = new THREE.MeshBasicMaterial({
       color: 0x818cf8,
       wireframe: true,
@@ -44,50 +63,151 @@ export class OrbitalScene implements IVisualScene {
     this.coreWire = new THREE.Mesh(wireGeo, wireMat);
     this.group.add(this.coreWire);
 
-    // 2. Orbiting Particles
-    const count = this.particleCount;
+    // 2. Comprehensive Surrounding & Orbital Particles
+    const count = this.totalParticles;
     this.particleGeometry = new THREE.BufferGeometry();
     const positions = new Float32Array(count * 3);
     const colors = new Float32Array(count * 3);
 
-    this.baseRadii = new Float32Array(count);
-    this.angles = new Float32Array(count);
-    this.speeds = new Float32Array(count);
-    this.inclinations = new Float32Array(count);
-    this.yOffsets = new Float32Array(count);
+    this.pRadii = new Float32Array(count);
+    this.pAngles = new Float32Array(count);
+    this.pSpeeds = new Float32Array(count);
+    this.pInclinations = new Float32Array(count);
+    this.pNodes = new Float32Array(count);
+    this.pYOffsets = new Float32Array(count);
+    this.pTypes = new Uint8Array(count);
 
-    for (let i = 0; i < count; i++) {
-      // Stratified rings
-      const ringTier = (i % 3) + 1;
-      const radius = 2.0 + ringTier * 1.2 + (Math.random() - 0.5) * 0.8;
-      this.baseRadii[i] = radius;
-      this.angles[i] = Math.random() * Math.PI * 2;
-      this.speeds[i] = (0.2 + Math.random() * 0.5) * (i % 2 === 0 ? 1 : -0.7) / ringTier;
-      this.inclinations[i] = (Math.random() - 0.5) * 0.6;
-      this.yOffsets[i] = (Math.random() - 0.5) * 0.4;
+    this.pCosInc = new Float32Array(count);
+    this.pSinInc = new Float32Array(count);
+    this.pCosNode = new Float32Array(count);
+    this.pSinNode = new Float32Array(count);
+    this.pSinRingInc = new Float32Array(count);
 
-      positions[i * 3] = Math.cos(this.angles[i]) * radius;
-      positions[i * 3 + 1] = this.yOffsets[i];
-      positions[i * 3 + 2] = Math.sin(this.angles[i]) * radius;
+    let idx = 0;
 
-      // Color gradient
-      colors[i * 3] = 0.6;
-      colors[i * 3 + 1] = 0.8;
-      colors[i * 3 + 2] = 1.0;
+    // A. Stratified Accretion Ring Particles (indices 0 .. ringCount - 1)
+    for (let i = 0; i < this.ringCount; i++, idx++) {
+      this.pTypes[idx] = 0;
+      // Resonant bands: inner (1.6 - 2.8), mid (3.0 - 4.5), outer (4.8 - 7.0)
+      const tier = i % 3;
+      let r = 1.6;
+      if (tier === 0) {
+        r = 1.6 + Math.random() * 1.2; // inner ring safely outside the core
+      } else if (tier === 1) {
+        r = 3.0 + Math.random() * 1.5; // dense dynamic mid ring
+      } else {
+        r = 4.8 + Math.random() * 2.2; // grand outer ring
+      }
+
+      this.pRadii[idx] = r;
+      this.pAngles[idx] = Math.random() * Math.PI * 2;
+      // Keplerian orbit speed: inner particles orbit faster
+      this.pSpeeds[idx] = (1.8 / Math.sqrt(r)) * (0.8 + Math.random() * 0.4);
+      this.pInclinations[idx] = (Math.random() - 0.5) * 0.12; // slight ring thickness
+      this.pNodes[idx] = 0;
+      this.pYOffsets[idx] = (Math.random() - 0.5) * 0.25;
+      this.pSinRingInc[idx] = Math.sin(this.pInclinations[idx]) * 0.2;
+
+      positions[idx * 3] = Math.cos(this.pAngles[idx]) * r;
+      positions[idx * 3 + 1] = this.pYOffsets[idx];
+      positions[idx * 3 + 2] = Math.sin(this.pAngles[idx]) * r;
+
+      // Color: hotter/brighter white-blue near center, deep indigo/cyan outer
+      const t = (r - 1.6) / 5.4;
+      colors[idx * 3] = 0.5 + (1.0 - t) * 0.45;
+      colors[idx * 3 + 1] = 0.7 + (1.0 - t) * 0.28;
+      colors[idx * 3 + 2] = 1.0;
+    }
+
+    // B. 3D Surrounding Celestial Halo / Swarm (indices ringCount .. ringCount + haloCount - 1)
+    // Completely wraps the planet in 3D spherical space so particles surround the sphere in all directions
+    for (let i = 0; i < this.haloCount; i++, idx++) {
+      this.pTypes[idx] = 1;
+      // Radius surrounding the sphere closely and mid-distance (1.65 to 5.85)
+      const r = 1.65 + Math.pow(Math.random(), 0.7) * 4.2;
+      this.pRadii[idx] = r;
+      this.pAngles[idx] = Math.random() * Math.PI * 2;
+      this.pSpeeds[idx] = (0.4 + Math.random() * 0.5) * (Math.random() > 0.4 ? 1 : -1);
+      // Random 3D inclination angles covering the entire sphere
+      this.pInclinations[idx] = (Math.random() - 0.5) * Math.PI; // -90 deg to +90 deg
+      this.pNodes[idx] = Math.random() * Math.PI * 2; // longitude of ascending node
+      this.pYOffsets[idx] = (Math.random() - 0.5) * 0.3;
+
+      // Precompute static 3D orbital inclination and node trigonometry
+      const inc = this.pInclinations[idx];
+      const node = this.pNodes[idx];
+      this.pCosInc[idx] = Math.cos(inc);
+      this.pSinInc[idx] = Math.sin(inc);
+      this.pCosNode[idx] = Math.cos(node);
+      this.pSinNode[idx] = Math.sin(node);
+
+      // Calculate initial 3D position
+      const theta = this.pAngles[idx];
+      const cosTheta = Math.cos(theta);
+      const sinTheta = Math.sin(theta);
+      const cosInc = this.pCosInc[idx];
+      const sinInc = this.pSinInc[idx];
+      const cosNode = this.pCosNode[idx];
+      const sinNode = this.pSinNode[idx];
+
+      positions[idx * 3] = r * (cosTheta * cosNode - sinTheta * sinNode * cosInc);
+      positions[idx * 3 + 1] = r * (sinTheta * sinInc);
+      positions[idx * 3 + 2] = r * (cosTheta * sinNode + sinTheta * cosNode * cosInc);
+
+      // Shimmering accent colors
+      colors[idx * 3] = 0.7 + Math.random() * 0.3;
+      colors[idx * 3 + 1] = 0.8 + Math.random() * 0.2;
+      colors[idx * 3 + 2] = 1.0;
+    }
+
+    // C. Outer Stardust Field (indices ringCount + haloCount .. totalParticles - 1)
+    // Visible especially when the camera distance is increased
+    for (let i = 0; i < this.starCount; i++, idx++) {
+      this.pTypes[idx] = 2;
+      const r = 6.2 + Math.pow(Math.random(), 1.2) * 8.0; // 6.2 to 14.2
+      this.pRadii[idx] = r;
+      this.pAngles[idx] = Math.random() * Math.PI * 2;
+      this.pSpeeds[idx] = (0.15 + Math.random() * 0.25) * (Math.random() > 0.5 ? 1 : -1);
+      this.pInclinations[idx] = (Math.random() - 0.5) * (Math.PI * 0.6);
+      this.pNodes[idx] = Math.random() * Math.PI * 2;
+      this.pYOffsets[idx] = (Math.random() - 0.5) * 1.5;
+
+      const inc = this.pInclinations[idx];
+      const node = this.pNodes[idx];
+      this.pCosInc[idx] = Math.cos(inc);
+      this.pSinInc[idx] = Math.sin(inc);
+      this.pCosNode[idx] = Math.cos(node);
+      this.pSinNode[idx] = Math.sin(node);
+
+      const theta = this.pAngles[idx];
+      positions[idx * 3] = r * (Math.cos(theta) * this.pCosNode[idx] - Math.sin(theta) * this.pSinNode[idx] * this.pCosInc[idx]);
+      positions[idx * 3 + 1] = r * (Math.sin(theta) * this.pSinInc[idx]) + this.pYOffsets[idx];
+      positions[idx * 3 + 2] = r * (Math.cos(theta) * this.pSinNode[idx] + Math.sin(theta) * this.pCosNode[idx] * this.pCosInc[idx]);
+
+      colors[idx * 3] = 0.75;
+      colors[idx * 3 + 1] = 0.88;
+      colors[idx * 3 + 2] = 1.0;
     }
 
     this.particleGeometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
     this.particleGeometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
 
+    // Radiant soft circular particle sprite
+    const softSprite = getSoftParticleTexture();
+
     this.particleMaterial = new THREE.PointsMaterial({
-      size: 0.055,
+      size: 0.22, // Generous point size so particles remain clearly visible at all zoom levels
+      map: softSprite,
       vertexColors: true,
       transparent: true,
-      opacity: 0.85,
+      opacity: 0.95,
       blending: THREE.AdditiveBlending,
+      depthWrite: false, // Prevents points from blocking or clipping each other
     });
 
     this.particlePoints = new THREE.Points(this.particleGeometry, this.particleMaterial);
+    this.particlePoints.frustumCulled = false; // Never cull particles during wide zoom or motion
+    this.particlePoints.renderOrder = 2;
     this.group.add(this.particlePoints);
   }
 
@@ -97,18 +217,18 @@ export class OrbitalScene implements IVisualScene {
     this.time += ctx.delta;
 
     // Audio reactivity
-    const bass = (ctx.bass ?? ctx.features.bassValue) * ctx.targets.deformation;
-    const mid = (ctx.mid ?? ctx.features.midValue) * ctx.targets.rotation;
-    const treble = (ctx.treble ?? ctx.features.trebleValue) * (1.0 + ctx.targets.glowIntensity * 0.3);
-    const beat = (ctx.beatPulse ?? ctx.features.beatPulse) * ctx.targets.scalePulse;
+    const bass = ctx.bass ?? ctx.features.bassValue;
+    const mid = ctx.mid ?? ctx.features.midValue;
+    const treble = ctx.treble ?? ctx.features.trebleValue;
+    const beat = ctx.beatPulse ?? ctx.features.beatPulse;
 
-    // Core pulsing
-    const coreScale = 1.0 + beat * 0.38 * ctx.targets.scalePulse + bass * 0.22 * ctx.targets.deformation;
+    // Core pulsing (controlled uniform scale maintaining spherical symmetry without distortion)
+    const coreScale = 1.0 + Math.min(0.35, beat * 0.18 * ctx.targets.scalePulse + bass * 0.12 * ctx.targets.deformation);
     this.coreMesh.scale.set(coreScale, coreScale, coreScale);
     if (this.coreWire) {
-      this.coreWire.scale.set(coreScale * 1.08, coreScale * 1.08, coreScale * 1.08);
-      this.coreWire.rotation.y += ctx.delta * 0.5 * (1 + mid * ctx.targets.rotation);
-      this.coreWire.rotation.x += ctx.delta * 0.3;
+      this.coreWire.scale.set(coreScale, coreScale, coreScale);
+      this.coreWire.rotation.y += ctx.delta * 0.45 * (1 + mid * ctx.targets.rotation);
+      this.coreWire.rotation.x += ctx.delta * 0.25;
     }
 
     // Update material colors & lighting response
@@ -122,18 +242,16 @@ export class OrbitalScene implements IVisualScene {
       this.coreMaterial.metalness = 0.75;
 
       if (isLit) {
-        // Emissive accent allows key and rim directional specular highlights to pop
         this.coreMaterial.emissive.set(ctx.config.accentColor);
         this.coreMaterial.emissiveIntensity =
-          0.12 + beat * 0.45 * ctx.targets.scalePulse + ctx.effects.glow * ctx.targets.glowIntensity * 0.25;
+          0.15 + beat * 0.45 * ctx.targets.scalePulse + ctx.effects.glow * ctx.targets.glowIntensity * 0.25;
       } else {
-        // When unlit/dark mode, core drops into deep silhouette
         this.coreMaterial.emissive.set(ctx.config.accentColor);
         this.coreMaterial.emissiveIntensity = 0.08;
       }
     }
 
-    // Outer wireframe uses secondaryColor (blended with key light tint if lit)
+    // Outer wireframe
     if (this.coreWire && this.coreWire.material) {
       const wireMat = this.coreWire.material as THREE.MeshBasicMaterial;
       const secColor = new THREE.Color(ctx.config.secondaryColor);
@@ -146,50 +264,77 @@ export class OrbitalScene implements IVisualScene {
       }
     }
 
-    // Particle cloud dynamically catches primary & accent colors
+    // Particle material color & brightness
     if (this.particleMaterial) {
       const primaryCol = new THREE.Color(ctx.config.primaryColor);
       const accentCol = new THREE.Color(ctx.config.accentColor);
-      if (beat > 0.3) {
-        this.particleMaterial.color.copy(primaryCol).lerp(accentCol, beat * 0.5);
+      // Blend particle color towards luminous white/accent so it remains bright and glowing
+      const brightWhite = new THREE.Color(0xffffff);
+      if (beat > 0.25) {
+        this.particleMaterial.color.copy(brightWhite).lerp(accentCol, beat * 0.35);
       } else if (isLit && lighting?.keyColor) {
-        this.particleMaterial.color.copy(primaryCol).lerp(new THREE.Color(lighting.keyColor), 0.35);
+        this.particleMaterial.color.copy(brightWhite).lerp(new THREE.Color(lighting.keyColor), 0.25);
       } else {
-        this.particleMaterial.color.copy(primaryCol);
+        this.particleMaterial.color.copy(brightWhite).lerp(primaryCol, 0.2);
       }
+
+      // Responsive size pulse with audio beats
+      const baseSize = 0.22;
+      this.particleMaterial.size = baseSize * (1.0 + beat * 0.35 + ctx.effects.glow * 0.2);
     }
 
-    // Update particles
+    // Update particles in real-time
     const positions = this.particleGeometry.attributes.position.array as Float32Array;
-    const speedMult = (ctx.motion.speed * 0.9 + (ctx.targets.particleSpeed * 0.8 + mid * 0.6));
-    const radiusExpand = 1.0 + bass * 0.55 * ctx.targets.deformation + beat * 0.4 * ctx.targets.scalePulse;
-    const turbulence = treble * 0.75 * ctx.motion.intensity;
+    const speedMult = (ctx.motion.speed * 0.95 + (ctx.targets.particleSpeed * 0.85 + mid * 0.6));
+    const radiusExpand = 1.0 + bass * 0.4 * ctx.targets.deformation + beat * 0.3 * ctx.targets.scalePulse;
+    const turbulence = treble * 0.65 * ctx.motion.intensity;
 
-    for (let i = 0; i < this.particleCount; i++) {
-      this.angles[i] += this.speeds[i] * speedMult * ctx.delta;
-      const angle = this.angles[i];
-      const r = this.baseRadii[i] * radiusExpand;
+    for (let i = 0; i < this.totalParticles; i++) {
+      this.pAngles[i] += this.pSpeeds[i] * speedMult * ctx.delta;
+      const theta = this.pAngles[i];
+      const type = this.pTypes[i];
+      const r = this.pRadii[i] * radiusExpand;
 
-      const inc = this.inclinations[i];
-      const x = Math.cos(angle) * r;
-      const z = Math.sin(angle) * r;
-      const y = this.yOffsets[i] + Math.sin(angle * 3 + this.time * 2) * turbulence + Math.sin(inc) * r * 0.35;
+      if (type === 0) {
+        // Accretion Ring: orbits around Y with audio wave undulation
+        const x = Math.cos(theta) * r;
+        const z = Math.sin(theta) * r;
+        const wave = Math.sin(theta * 4 + this.time * 2.5) * (0.08 + turbulence * 0.3);
+        const y = this.pYOffsets[i] + wave + this.pSinRingInc[i] * r;
 
-      positions[i * 3] = x;
-      positions[i * 3 + 1] = y;
-      positions[i * 3 + 2] = z;
+        positions[i * 3] = x;
+        positions[i * 3 + 1] = y;
+        positions[i * 3 + 2] = z;
+      } else {
+        // 3D Celestial Halo & Outer Stars: full 3D spherical Keplerian orbit using precomputed trig
+        const cosTheta = Math.cos(theta);
+        const sinTheta = Math.sin(theta);
+        const cosInc = this.pCosInc[i];
+        const sinInc = this.pSinInc[i];
+        const cosNode = this.pCosNode[i];
+        const sinNode = this.pSinNode[i];
+
+        const x = r * (cosTheta * cosNode - sinTheta * sinNode * cosInc);
+        const y = r * (sinTheta * sinInc) + this.pYOffsets[i];
+        const z = r * (cosTheta * sinNode + sinTheta * cosNode * cosInc);
+
+        positions[i * 3] = x;
+        positions[i * 3 + 1] = y;
+        positions[i * 3 + 2] = z;
+      }
     }
     this.particleGeometry.attributes.position.needsUpdate = true;
 
     // Group tilt and slow precession
-    this.group.rotation.x = 0.35 + Math.sin(this.time * 0.3) * 0.15 * ctx.targets.cameraMotion;
-    this.group.rotation.y += ctx.delta * 0.15;
+    this.group.rotation.x = 0.28 + Math.sin(this.time * 0.25) * 0.12 * ctx.targets.cameraMotion;
+    this.group.rotation.y += ctx.delta * 0.12;
   }
 
   public getCameraHint() {
     return {
       fov: 48,
-      distance: 7.2,
+      distance: 8.4,
+      elevation: 0.38, // ~22 degrees elevated view to clearly see the surrounding 3D halo and accretion rings
       target: new THREE.Vector3(0, 0, 0),
     };
   }

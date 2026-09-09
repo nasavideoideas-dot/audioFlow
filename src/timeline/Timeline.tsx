@@ -17,7 +17,7 @@ interface TimelineProps {
   onSelectMarker: (timeSec: number) => void;
 }
 
-export const Timeline: React.FC<TimelineProps> = ({
+export const Timeline: React.FC<TimelineProps> = React.memo(({
   currentTime,
   duration,
   isPlaying,
@@ -32,10 +32,73 @@ export const Timeline: React.FC<TimelineProps> = ({
   onSelectMarker,
 }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const offscreenInactiveRef = useRef<HTMLCanvasElement | null>(null);
+  const offscreenActiveRef = useRef<HTMLCanvasElement | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
   const [isScrubbing, setIsScrubbing] = useState(false);
 
-  // Draw waveform overview
+  // Pre-render static waveform bars to offscreen canvases whenever waveformData changes
+  useEffect(() => {
+    const width = 800;
+    const height = 40;
+
+    let offInactive = offscreenInactiveRef.current;
+    if (!offInactive) {
+      offInactive = document.createElement('canvas');
+      offInactive.width = width;
+      offInactive.height = height;
+      offscreenInactiveRef.current = offInactive;
+    }
+    let offActive = offscreenActiveRef.current;
+    if (!offActive) {
+      offActive = document.createElement('canvas');
+      offActive.width = width;
+      offActive.height = height;
+      offscreenActiveRef.current = offActive;
+    }
+
+    const ctxInactive = offInactive.getContext('2d');
+    const ctxActive = offActive.getContext('2d');
+    if (!ctxInactive || !ctxActive) return;
+
+    ctxInactive.clearRect(0, 0, width, height);
+    ctxActive.clearRect(0, 0, width, height);
+
+    // Baseline
+    ctxInactive.fillStyle = '#181b22';
+    ctxInactive.fillRect(0, height / 2 - 0.5, width, 1);
+    ctxActive.fillStyle = '#181b22';
+    ctxActive.fillRect(0, height / 2 - 0.5, width, 1);
+
+    const midY = height / 2;
+    if (waveformData && waveformData.length > 0) {
+      const step = waveformData.length / width;
+      for (let x = 0; x < width; x++) {
+        const dataIdx = Math.floor(x * step);
+        const amp = Math.min(1.0, waveformData[dataIdx] || 0.1);
+        const barH = Math.max(2, amp * (height * 0.82));
+
+        ctxInactive.fillStyle = '#334155';
+        ctxInactive.fillRect(x, midY - barH / 2, 1, barH);
+
+        ctxActive.fillStyle = '#e2e8f0';
+        ctxActive.fillRect(x, midY - barH / 2, 1, barH);
+      }
+    } else {
+      for (let x = 0; x < width; x++) {
+        const amp = 0.15 + Math.sin(x * 0.08) * 0.1 + Math.cos(x * 0.03) * 0.12;
+        const barH = amp * height * 0.8;
+
+        ctxInactive.fillStyle = '#334155';
+        ctxInactive.fillRect(x, midY - barH / 2, 1, barH);
+
+        ctxActive.fillStyle = '#cbd5e1';
+        ctxActive.fillRect(x, midY - barH / 2, 1, barH);
+      }
+    }
+  }, [waveformData]);
+
+  // Fast compositing of cached waveform with current playhead
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
@@ -46,45 +109,25 @@ export const Timeline: React.FC<TimelineProps> = ({
     const height = canvas.height;
     ctx.clearRect(0, 0, width, height);
 
+    const offInactive = offscreenInactiveRef.current;
+    const offActive = offscreenActiveRef.current;
+
     const progress = duration > 0 ? currentTime / duration : 0;
-    const progressX = progress * width;
+    const progressX = Math.round(progress * width);
 
-    // Draw baseline
-    ctx.fillStyle = '#181b22';
-    ctx.fillRect(0, height / 2 - 0.5, width, 1);
-
-    if (waveformData && waveformData.length > 0) {
-      const step = waveformData.length / width;
-      const midY = height / 2;
-
-      for (let x = 0; x < width; x++) {
-        const dataIdx = Math.floor(x * step);
-        const amp = Math.min(1.0, waveformData[dataIdx] || 0.1);
-        const barH = Math.max(2, amp * (height * 0.82));
-
-        // Color based on whether it is past the playhead
-        if (x <= progressX) {
-          ctx.fillStyle = '#e2e8f0';
-        } else {
-          ctx.fillStyle = '#334155';
-        }
-        ctx.fillRect(x, midY - barH / 2, 1, barH);
-      }
-    } else {
-      // Procedural fallback waveform aesthetic
-      const midY = height / 2;
-      for (let x = 0; x < width; x++) {
-        const amp = 0.15 + Math.sin(x * 0.08) * 0.1 + Math.cos(x * 0.03) * 0.12;
-        const barH = amp * height * 0.8;
-        ctx.fillStyle = x <= progressX ? '#cbd5e1' : '#334155';
-        ctx.fillRect(x, midY - barH / 2, 1, barH);
+    if (offInactive && offActive) {
+      // Fast blit inactive waveform
+      ctx.drawImage(offInactive, 0, 0);
+      // Fast blit active waveform up to progressX
+      if (progressX > 0) {
+        ctx.drawImage(offActive, 0, 0, progressX, height, 0, 0, progressX, height);
       }
     }
 
     // Playhead line
     ctx.fillStyle = '#60a5fa';
     ctx.fillRect(progressX - 1, 0, 2, height);
-  }, [currentTime, duration, waveformData]);
+  }, [currentTime, duration]);
 
   const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     setIsScrubbing(true);
@@ -211,4 +254,4 @@ export const Timeline: React.FC<TimelineProps> = ({
       </div>
     </footer>
   );
-};
+});

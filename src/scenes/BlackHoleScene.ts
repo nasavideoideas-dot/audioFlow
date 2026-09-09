@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { IVisualScene, SceneRenderContext } from './BaseScene';
+import { getSoftParticleTexture } from '../utils/particleTexture';
 
 export class BlackHoleScene implements IVisualScene {
   public group = new THREE.Group();
@@ -100,15 +101,18 @@ export class BlackHoleScene implements IVisualScene {
     this.particleGeo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
 
     const pMat = new THREE.PointsMaterial({
-      size: 0.048,
+      size: 0.20,
+      map: getSoftParticleTexture(),
       vertexColors: true,
       transparent: true,
-      opacity: 0.9,
+      opacity: 0.95,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
     });
 
     this.particles = new THREE.Points(this.particleGeo, pMat);
+    this.particles.frustumCulled = false;
+    this.particles.renderOrder = 2;
     this.particles.rotation.x = Math.PI / 2.3;
     this.group.add(this.particles);
   }
@@ -142,7 +146,8 @@ export class BlackHoleScene implements IVisualScene {
     for (let i = 0; i < this.particleCount; i++) {
       this.pAngles[i] += this.pSpeeds[i] * speedMult * ctx.delta;
       const angle = this.pAngles[i];
-      const r = this.pRadii[i] - gravPull * (1.0 / (this.pRadii[i] + 0.1));
+      // Keep accretion disk safely outside the 1.4 event horizon sphere
+      const r = Math.max(1.52, this.pRadii[i] - gravPull * (0.6 / (this.pRadii[i] + 0.1)));
 
       const x = Math.cos(angle) * r;
       const z = Math.sin(angle) * r;
@@ -173,7 +178,7 @@ export class BlackHoleScene implements IVisualScene {
   public getCameraHint() {
     return {
       fov: 46,
-      distance: 6.8,
+      distance: 8.2,
       target: new THREE.Vector3(0, 0, 0),
     };
   }

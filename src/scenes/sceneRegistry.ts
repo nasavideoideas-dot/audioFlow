@@ -1,3 +1,4 @@
+import * as THREE from 'three';
 import { WorldId } from '../types';
 import { IVisualScene } from './BaseScene';
 import { LiquidSpectrumScene } from './LiquidSpectrumScene';
@@ -182,4 +183,22 @@ export function createVisualScene(worldId: WorldId): IVisualScene {
     default:
       return new LiquidSpectrumScene();
   }
+}
+
+export function getDefaultCameraHint(worldId: WorldId): { fov: number; distance: number; elevation?: number; target?: THREE.Vector3 } {
+  try {
+    const scene = createVisualScene(worldId);
+    if (scene.getCameraHint) {
+      const hint = scene.getCameraHint();
+      return {
+        fov: hint.fov ?? 48,
+        distance: hint.distance ?? 7.5,
+        elevation: hint.elevation,
+        target: hint.target,
+      };
+    }
+  } catch (err) {
+    console.warn('Failed to retrieve camera hint for world:', worldId, err);
+  }
+  return { fov: 48, distance: 7.5, elevation: 0.28 };
 }

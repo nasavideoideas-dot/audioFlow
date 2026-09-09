@@ -24,7 +24,7 @@ import { ExportModal } from './ExportModal';
 import { ShaderLibraryModal } from './ShaderLibraryModal';
 import { Globe, Upload, Tv, Smartphone, Square, Maximize2, RotateCcw } from 'lucide-react';
 import { SceneManager } from '../renderer/SceneManager';
-import { VISUAL_WORLDS, findWorldMetadata } from '../scenes/sceneRegistry';
+import { VISUAL_WORLDS, findWorldMetadata, getDefaultCameraHint } from '../scenes/sceneRegistry';
 import { TextOverlay } from './TextOverlay';
 
 interface EditorViewProps {
@@ -220,6 +220,18 @@ export const EditorView: React.FC<EditorViewProps> = ({
     try {
       manager = new SceneManager(canvas);
       sceneManagerRef.current = manager;
+
+      // Sync interactive scroll wheel / touch pinch zoom to project state
+      manager.onCameraDistanceChange = (newDist: number) => {
+        updateProject((prev) => ({
+          ...prev,
+          sceneConfig: {
+            ...prev.sceneConfig,
+            cameraDistance: newDist,
+          },
+        }), false);
+      };
+
       manager.setWorld(project.sceneConfig.worldId);
       setWebglError(null);
     } catch (err: any) {
@@ -254,6 +266,9 @@ export const EditorView: React.FC<EditorViewProps> = ({
 
     let lastTime = performance.now();
     let elapsed = 0;
+    let lastTimeUpdate = 0;
+    let lastRenderedTime = 0;
+    let lastBeatPulse = 0;
 
     const loop = (time: number) => {
       const delta = Math.min((time - lastTime) / 1000, 0.1);
@@ -264,8 +279,20 @@ export const EditorView: React.FC<EditorViewProps> = ({
 
       // Extract real-time audio features
       const features: AudioFeatures = audioEngine.getFeatures(currentProject.audioSensitivities);
-      setCurrentBeatPulse(features.beatPulse);
-      setCurrentTime(features.currentTime);
+      
+      // Throttle currentTime state updates to ~12 FPS (every 80ms) for timeline UI, or immediately if jump/seek occurs
+      const now = performance.now();
+      if (now - lastTimeUpdate >= 80 || Math.abs(features.currentTime - lastRenderedTime) > 0.5) {
+        lastTimeUpdate = now;
+        lastRenderedTime = features.currentTime;
+        setCurrentTime(features.currentTime);
+      }
+
+      // Throttle beat pulse for TextOverlay to when pulse changes significantly or drops to 0
+      if (Math.abs(features.beatPulse - lastBeatPulse) > 0.08 || (features.beatPulse === 0 && lastBeatPulse !== 0)) {
+        lastBeatPulse = features.beatPulse;
+        setCurrentBeatPulse(features.beatPulse);
+      }
 
       // Evaluate dynamic audio mappings
       const targets = mappingEngineRef.current.evaluate(features);
@@ -711,6 +738,33 @@ export const EditorView: React.FC<EditorViewProps> = ({
 
             {/* Text Overlay */}
             <TextOverlay config={project.textConfig} beatPulse={currentBeatPulse} />
+
+            {/* Interactive Camera Quick Badge */}
+            <div className="absolute bottom-3 left-3 z-30 flex items-center gap-1.5 px-2.5 py-1 bg-black/60 hover:bg-black/80 backdrop-blur-md rounded-md border border-white/10 text-[11px] text-white/70 hover:text-white transition group select-none">
+              <span className="text-[10px] text-neutral-400 font-mono">CAM {(project.sceneConfig.cameraDistance ?? 7.5).toFixed(1)}m</span>
+              <span className="text-white/20">•</span>
+              <span className="hidden sm:inline text-[10px] text-neutral-400">Scroll: zoom • Drag: orbit</span>
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  const hint = getDefaultCameraHint(project.sceneConfig.worldId);
+                  sceneManagerRef.current?.resetCameraInteraction(hint.distance);
+                  updateProject((prev) => ({
+                    ...prev,
+                    sceneConfig: {
+                      ...prev.sceneConfig,
+                      cameraDistance: hint.distance,
+                      cameraFov: hint.fov,
+                    },
+                  }));
+                }}
+                title="Reset 3D camera position & angle (or double-click canvas)"
+                className="p-0.5 hover:text-sky-300 rounded hover:bg-white/10 ml-1 transition cursor-pointer"
+              >
+                <RotateCcw className="w-3 h-3" />
+              </button>
+            </div>
           </div>
 
           {/* Drag and Drop Visual Highlight Overlay */}
@@ -741,12 +795,20 @@ export const EditorView: React.FC<EditorViewProps> = ({
             onUploadAudio={triggerAudioUpload}
             onSelectDemoTrack={handleSelectDemoTrack}
             onOpenShaderLibrary={() => setIsShaderLibraryOpen(true)}
-            onUpdateScene={(up) =>
+            onUpdateScene={(up) => {
+              const currentWorld = projectRef.current.sceneConfig.worldId;
+              let nextSceneConfig = { ...projectRef.current.sceneConfig, ...up };
+              if (up.worldId && up.worldId !== currentWorld) {
+                const hint = getDefaultCameraHint(up.worldId);
+                nextSceneConfig.cameraFov = hint.fov;
+                nextSceneConfig.cameraDistance = hint.distance;
+                sceneManagerRef.current?.resetCameraInteraction(hint.distance);
+              }
               updateProject((prev) => ({
                 ...prev,
-                sceneConfig: { ...prev.sceneConfig, ...up },
-              }))
-            }
+                sceneConfig: nextSceneConfig,
+              }));
+            }}
             onUpdateAudio={(up) =>
               updateProject((prev) => ({
                 ...prev,

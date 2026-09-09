@@ -28,6 +28,7 @@ import {
   Trash2,
   Play,
   AlertCircle,
+  RotateCcw,
 } from 'lucide-react';
 import {
   AudioSensitivities,
@@ -45,7 +46,7 @@ import {
   LyricCard,
   SkyboxPreset,
 } from '../types';
-import { VISUAL_WORLDS } from '../scenes/sceneRegistry';
+import { VISUAL_WORLDS, getDefaultCameraHint } from '../scenes/sceneRegistry';
 import { getAllShaderTemplates, ShaderTemplateDefinition } from '../shaders/shaderTemplates';
 import { getExportDimensions } from '../export/VideoExporter';
 import { DEMO_TRACKS } from '../audio/demoTracks';
@@ -63,6 +64,8 @@ import {
 import { ProgrammaticWorldDefinition } from '../scenes/programmaticWorldTypes';
 import {
   getProgrammaticWorlds,
+  getProgrammaticWorld,
+  saveProgrammaticWorld,
   deleteProgrammaticWorld,
   subscribeProgrammaticWorlds,
 } from '../scenes/programmaticWorldStorage';
@@ -97,7 +100,7 @@ interface SettingsPanelProps {
   onTriggerExport: () => void;
 }
 
-export const SettingsPanel: React.FC<SettingsPanelProps> = ({
+export const SettingsPanel: React.FC<SettingsPanelProps> = React.memo(({
   sceneConfig,
   audioSensitivities,
   motionConfig,
@@ -815,42 +818,54 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
 
                 {/* 3D Visual Worlds Accordion */}
                 <div className="rounded-xl border border-[#1e232d] bg-[#11141c]/50 overflow-hidden">
-                  <div className="flex items-center justify-between p-2.5 hover:bg-[#161a24] transition-colors">
-                    <button
-                      type="button"
-                      onClick={() => setIs3DWorldsExpanded((prev) => !prev)}
-                      className="flex-1 flex items-center justify-between cursor-pointer text-left mr-2"
-                    >
-                      <div className="flex items-center gap-2">
-                        <span className="text-[10px] uppercase tracking-wider font-semibold text-neutral-400">
-                          3D Visual Worlds
-                        </span>
-                        <span className="text-[9px] font-mono px-1.5 py-0.5 rounded bg-neutral-800/80 text-neutral-400">
-                          {10 + programmaticWorlds.length} Worlds
-                        </span>
-                      </div>
-                      <div className="flex items-center gap-1.5 text-neutral-400">
-                        {active3DWorld && (
-                          <span className="text-[10px] text-sky-400 font-medium truncate max-w-[100px]">
-                            {active3DWorld.name}
-                          </span>
-                        )}
+                  <div
+                    onClick={() => setIs3DWorldsExpanded((prev) => !prev)}
+                    className="flex items-center justify-between p-2.5 hover:bg-[#161a24] transition-colors cursor-pointer select-none gap-2"
+                  >
+                    <div className="flex items-center gap-1.5 min-w-0">
+                      <span className="text-[10px] uppercase tracking-wider font-semibold text-neutral-300 truncate">
+                        3D Visual Worlds
+                      </span>
+                      <span className="text-[9px] font-mono px-1.5 py-0.5 rounded bg-neutral-800/80 text-neutral-400 shrink-0">
+                        {10 + programmaticWorlds.length}
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setEditingProgrammaticWorld(null);
+                          setIsProgrammaticModalOpen(true);
+                        }}
+                        className="px-2 py-0.5 rounded bg-sky-500/15 hover:bg-sky-500/25 text-sky-300 border border-sky-400/30 text-[10px] font-medium flex items-center gap-1 transition cursor-pointer shrink-0 whitespace-nowrap"
+                        title="Create new 3D world programmatically"
+                      >
+                        <Code2 size={11} className="shrink-0" />
+                        <span>+ Program</span>
+                      </button>
+                      <span className="text-neutral-400 p-0.5 flex items-center">
                         {is3DWorldsExpanded ? <ChevronUp size={13} /> : <ChevronDown size={13} />}
-                      </div>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setEditingProgrammaticWorld(null);
-                        setIsProgrammaticModalOpen(true);
-                      }}
-                      className="px-2 py-1 rounded bg-sky-500/15 hover:bg-sky-500/25 text-sky-300 border border-sky-400/30 text-[10px] font-medium flex items-center gap-1 transition cursor-pointer shrink-0"
-                      title="Create new 3D world programmatically"
-                    >
-                      <Code2 size={11} />
-                      <span>+ Program</span>
-                    </button>
+                      </span>
+                    </div>
                   </div>
+
+                  {!is3DWorldsExpanded && active3DWorld && (
+                    <div
+                      onClick={() => setIs3DWorldsExpanded(true)}
+                      className="flex items-center justify-between px-2.5 pb-2.5 pt-0 text-[10px] text-neutral-400 cursor-pointer hover:text-neutral-200 transition-colors gap-2"
+                    >
+                      <div className="flex items-center gap-1.5 min-w-0 flex-1">
+                        <span className="w-1.5 h-1.5 rounded-full bg-sky-400 shrink-0 animate-pulse" />
+                        <span className="text-neutral-400 truncate">
+                          Active: <span className="text-sky-300 font-medium">{active3DWorld.name}</span>
+                        </span>
+                      </div>
+                      <span className="text-[9px] font-mono text-neutral-500 shrink-0 truncate max-w-[80px]">
+                        {active3DWorld.category || 'Three.js'}
+                      </span>
+                    </div>
+                  )}
 
                   {is3DWorldsExpanded && (
                     <div className="p-2 pt-0 space-y-2.5 border-t border-[#1e232d] mt-1 animate-in fade-in duration-150">
@@ -858,8 +873,8 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
                       {programmaticWorlds.length > 0 && (
                         <div className="space-y-1.5">
                           <div className="flex items-center justify-between px-1 text-[9px] uppercase tracking-wider font-semibold text-sky-400">
-                            <span>Programmatic 3D Worlds</span>
-                            <span className="font-mono text-neutral-500">Three.js</span>
+                            <span className="whitespace-nowrap">Programmatic 3D Worlds</span>
+                            <span className="font-mono text-neutral-500 shrink-0">Three.js</span>
                           </div>
                           {programmaticWorlds.map((pw) => (
                             <div
@@ -872,22 +887,30 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
                             >
                               <div
                                 className="cursor-pointer"
-                                onClick={() => onUpdateScene({ worldId: pw.id })}
+                                onClick={() =>
+                                  onUpdateScene({
+                                    worldId: pw.id,
+                                    ...(pw.cameraFov ? { cameraFov: pw.cameraFov } : {}),
+                                    ...(pw.cameraDistance ? { cameraDistance: pw.cameraDistance } : {}),
+                                  })
+                                }
                               >
-                                <div className="flex items-center justify-between">
-                                  <div className="flex items-center gap-1.5">
-                                    <span className="font-semibold text-neutral-200">{pw.name}</span>
-                                    <span className="text-[8px] font-mono px-1 py-0.2 rounded bg-sky-950/60 text-sky-400 border border-sky-500/30">
+                                <div className="flex items-center justify-between gap-1.5">
+                                  <div className="flex items-center gap-1.5 min-w-0 flex-1">
+                                    <span className="font-semibold text-xs text-neutral-200 truncate">{pw.name}</span>
+                                    <span className="text-[8px] font-mono px-1 py-0.5 rounded bg-sky-950/80 text-sky-400 border border-sky-500/30 shrink-0 font-medium leading-none">
                                       SCRIPT
                                     </span>
                                   </div>
-                                  <span className="text-[9px] font-mono text-neutral-500">{pw.category}</span>
+                                  <span className="text-[9px] font-mono text-neutral-500 shrink-0 truncate max-w-[95px] text-right">
+                                    {pw.category}
+                                  </span>
                                 </div>
-                                <span className="text-[10px] text-neutral-400 mt-0.5 block">{pw.tagline}</span>
+                                <span className="text-[10px] text-neutral-400 mt-0.5 truncate block">{pw.tagline}</span>
                               </div>
-                              <div className="flex items-center justify-between mt-1.5 pt-1.5 border-t border-white/5 text-[9px]">
-                                <span className="text-neutral-500 truncate max-w-[140px]">{pw.audioSignature}</span>
-                                <div className="flex items-center gap-1.5">
+                              <div className="flex items-center justify-between mt-1.5 pt-1.5 border-t border-white/5 text-[9px] gap-2">
+                                <span className="text-neutral-500 truncate flex-1 min-w-0">{pw.audioSignature}</span>
+                                <div className="flex items-center gap-1.5 shrink-0">
                                   <button
                                     type="button"
                                     onClick={(e) => {
@@ -927,7 +950,7 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
                       {/* Built-in Core 3D Worlds */}
                       <div className="space-y-1.5">
                         <div className="flex items-center justify-between px-1 text-[9px] uppercase tracking-wider font-semibold text-neutral-400">
-                          <span>Built-in 3D Worlds</span>
+                          <span className="whitespace-nowrap">Built-in 3D Worlds</span>
                         </div>
                         {VISUAL_WORLDS.filter((w) => w.id !== 'shader-library').map((w) => (
                           <button
@@ -940,11 +963,11 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
                                 : 'bg-[#12151c] border-[#1e232d] text-neutral-400 hover:border-neutral-600'
                             }`}
                           >
-                            <div className="flex items-center justify-between">
-                              <span className="font-semibold text-neutral-200">{w.name}</span>
-                              <span className="text-[9px] font-mono text-neutral-500">{w.category}</span>
+                            <div className="flex items-center justify-between gap-1.5">
+                              <span className="font-semibold text-xs text-neutral-200 truncate flex-1 min-w-0">{w.name}</span>
+                              <span className="text-[9px] font-mono text-neutral-500 shrink-0 truncate max-w-[95px] text-right">{w.category}</span>
                             </div>
-                            <span className="text-[10px] text-neutral-400 mt-0.5">{w.tagline}</span>
+                            <span className="text-[10px] text-neutral-400 mt-0.5 truncate block">{w.tagline}</span>
                           </button>
                         ))}
                       </div>
@@ -970,7 +993,16 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
                     min={25}
                     max={85}
                     value={sceneConfig.cameraFov}
-                    onChange={(e) => onUpdateScene({ cameraFov: Number(e.target.value) })}
+                    onChange={(e) => {
+                      const newFov = Number(e.target.value);
+                      onUpdateScene({ cameraFov: newFov });
+                      if (sceneConfig.worldId.startsWith('prog-world-')) {
+                        const pw = getProgrammaticWorld(sceneConfig.worldId);
+                        if (pw) {
+                          saveProgrammaticWorld({ ...pw, cameraFov: newFov });
+                        }
+                      }
+                    }}
                     className="w-full accent-sky-400 cursor-pointer"
                   />
                 </div>
@@ -978,17 +1010,61 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
                 <div>
                   <div className="flex justify-between text-neutral-400 mb-1">
                     <span>Camera Distance</span>
-                    <span className="font-mono text-white">{sceneConfig.cameraDistance.toFixed(1)}m</span>
+                    <div className="flex items-center gap-2">
+                      <span className="font-mono text-white">{(sceneConfig.cameraDistance ?? 7.5).toFixed(1)}m</span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const hint = getDefaultCameraHint(sceneConfig.worldId);
+                          onUpdateScene({ cameraDistance: hint.distance, cameraFov: hint.fov });
+                        }}
+                        title="Reset camera distance & FOV to world preset"
+                        className="text-[10px] text-sky-400 hover:text-sky-300 flex items-center gap-1 cursor-pointer"
+                      >
+                        <RotateCcw className="w-2.5 h-2.5" />
+                        <span>Reset</span>
+                      </button>
+                    </div>
                   </div>
                   <input
                     type="range"
-                    min={3.0}
-                    max={12.0}
+                    min={2.0}
+                    max={25.0}
                     step={0.1}
-                    value={sceneConfig.cameraDistance}
-                    onChange={(e) => onUpdateScene({ cameraDistance: Number(e.target.value) })}
+                    value={sceneConfig.cameraDistance ?? 7.5}
+                    onChange={(e) => {
+                      const newDist = Number(e.target.value);
+                      onUpdateScene({ cameraDistance: newDist });
+                      if (sceneConfig.worldId.startsWith('prog-world-')) {
+                        const pw = getProgrammaticWorld(sceneConfig.worldId);
+                        if (pw) {
+                          saveProgrammaticWorld({ ...pw, cameraDistance: newDist });
+                        }
+                      }
+                    }}
                     className="w-full accent-sky-400 cursor-pointer"
                   />
+                  <div className="flex items-center gap-1.5 mt-1.5">
+                    {[
+                      { label: 'Close', dist: 4.5 },
+                      { label: 'Normal', dist: 7.5 },
+                      { label: 'Wide', dist: 11.0 },
+                      { label: 'Distant', dist: 16.0 },
+                    ].map((p) => (
+                      <button
+                        key={p.label}
+                        type="button"
+                        onClick={() => onUpdateScene({ cameraDistance: p.dist })}
+                        className={`flex-1 py-1 text-[10px] rounded border transition cursor-pointer ${
+                          Math.abs((sceneConfig.cameraDistance ?? 7.5) - p.dist) < 0.3
+                            ? 'bg-sky-500/20 text-sky-300 border-sky-500/40 font-medium'
+                            : 'bg-white/5 text-neutral-400 border-white/5 hover:bg-white/10 hover:text-white'
+                        }`}
+                      >
+                        {p.label}
+                      </button>
+                    ))}
+                  </div>
                 </div>
 
                 <div className="flex items-center justify-between pt-1">
@@ -2703,8 +2779,15 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
           setEditingProgrammaticWorld(null);
         }}
         editingWorld={editingProgrammaticWorld}
+        audioSensitivities={audioSensitivities}
+        motionConfig={motionConfig}
         onWorldSavedAndSelected={(savedWorldId) => {
-          onUpdateScene({ worldId: savedWorldId });
+          const pw = getProgrammaticWorld(savedWorldId) || programmaticWorlds.find((w) => w.id === savedWorldId);
+          onUpdateScene({
+            worldId: savedWorldId,
+            ...(pw?.cameraFov ? { cameraFov: pw.cameraFov } : {}),
+            ...(pw?.cameraDistance ? { cameraDistance: pw.cameraDistance } : {}),
+          });
         }}
         onWorldDeleted={(deletedId) => {
           if (sceneConfig.worldId === deletedId) {
@@ -2714,4 +2797,4 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
       />
     </aside>
   );
-};
+});

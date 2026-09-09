@@ -292,7 +292,17 @@ export class AudioEngine {
 
     // Fallback offline or blank
     if (this.offlineResult) {
-      return this.offlineResult.getFeaturesAtTime(curTime);
+      const base = this.offlineResult.getFeaturesAtTime(curTime);
+      if (sensitivities) {
+        base.bassValue *= sensitivities.bassSensitivity;
+        base.lowMidValue *= (sensitivities.bassSensitivity + sensitivities.midSensitivity) * 0.5;
+        base.midValue *= sensitivities.midSensitivity;
+        base.highMidValue *= (sensitivities.midSensitivity + sensitivities.trebleSensitivity) * 0.5;
+        base.trebleValue *= sensitivities.trebleSensitivity;
+        base.beatPulse *= sensitivities.beatSensitivity;
+        base.energyValue *= (sensitivities.bassSensitivity * 0.5 + sensitivities.midSensitivity * 0.3 + sensitivities.trebleSensitivity * 0.2);
+      }
+      return base;
     }
 
     return {

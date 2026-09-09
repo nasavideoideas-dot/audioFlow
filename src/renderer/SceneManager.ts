@@ -95,6 +95,12 @@ export class SceneManager {
   private mousePrevY = 0;
   private manualOrbitX = 0;
   private manualOrbitY = 0;
+  public lastCameraDistance = 7.5;
+  public sceneHintDistance?: number;
+  public sceneHintElevation = 0.32;
+  public sceneHintFov?: number;
+  public onCameraDistanceChange?: (dist: number) => void;
+  public onSceneHintLoaded?: (hint: { fov: number; distance: number; elevation?: number }) => void;
 
   // Export resolution lock state
   private isExporting = false;
@@ -137,7 +143,7 @@ export class SceneManager {
     // Initialize renderer with fallback profiles
     this.renderer = this.createRenderer(canvas);
 
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.15;
     this.renderer.setClearColor(0x050608, 1.0);
@@ -286,6 +292,78 @@ export class SceneManager {
       this.manualOrbitX += dx * 0.005;
       this.manualOrbitY = Math.max(-Math.PI * 0.4, Math.min(Math.PI * 0.4, this.manualOrbitY + dy * 0.005));
     });
+
+    // Interactive mouse wheel zoom: scrolling down zooms out, scrolling up zooms in
+    this.canvas.addEventListener('wheel', (e: WheelEvent) => {
+      e.preventDefault();
+      const zoomStep = e.deltaY * 0.015;
+      const current = this.lastCameraDistance || 7.5;
+      const nextDist = Math.max(2.0, Math.min(35.0, current + zoomStep));
+      this.lastCameraDistance = nextDist;
+      if (this.onCameraDistanceChange) {
+        this.onCameraDistanceChange(parseFloat(nextDist.toFixed(1)));
+      }
+    }, { passive: false });
+
+    // Touch interaction (single finger orbit, two finger pinch zoom)
+    let initialPinchDist = 0;
+    let initialPinchCameraDist = 7.5;
+
+    this.canvas.addEventListener('touchstart', (e: TouchEvent) => {
+      if (e.touches.length === 1) {
+        this.isMouseDown = true;
+        this.mousePrevX = e.touches[0].clientX;
+        this.mousePrevY = e.touches[0].clientY;
+      } else if (e.touches.length === 2) {
+        this.isMouseDown = false;
+        const dx = e.touches[0].clientX - e.touches[1].clientX;
+        const dy = e.touches[0].clientY - e.touches[1].clientY;
+        initialPinchDist = Math.hypot(dx, dy);
+        initialPinchCameraDist = this.lastCameraDistance || 7.5;
+      }
+    }, { passive: true });
+
+    window.addEventListener('touchmove', (e: TouchEvent) => {
+      if (e.touches.length === 1 && this.isMouseDown) {
+        const dx = e.touches[0].clientX - this.mousePrevX;
+        const dy = e.touches[0].clientY - this.mousePrevY;
+        this.mousePrevX = e.touches[0].clientX;
+        this.mousePrevY = e.touches[0].clientY;
+
+        this.manualOrbitX += dx * 0.005;
+        this.manualOrbitY = Math.max(-Math.PI * 0.4, Math.min(Math.PI * 0.4, this.manualOrbitY + dy * 0.005));
+      } else if (e.touches.length === 2 && initialPinchDist > 0) {
+        const dx = e.touches[0].clientX - e.touches[1].clientX;
+        const dy = e.touches[0].clientY - e.touches[1].clientY;
+        const currentPinchDist = Math.hypot(dx, dy);
+        const scale = initialPinchDist / Math.max(1, currentPinchDist);
+        const nextDist = Math.max(2.0, Math.min(35.0, initialPinchCameraDist * scale));
+        this.lastCameraDistance = nextDist;
+        if (this.onCameraDistanceChange) {
+          this.onCameraDistanceChange(parseFloat(nextDist.toFixed(1)));
+        }
+      }
+    }, { passive: true });
+
+    window.addEventListener('touchend', () => {
+      this.isMouseDown = false;
+      initialPinchDist = 0;
+    });
+
+    // Double click to reset orientation and zoom
+    this.canvas.addEventListener('dblclick', () => {
+      this.resetCameraInteraction();
+    });
+  }
+
+  public resetCameraInteraction(defaultDistance?: number) {
+    this.manualOrbitX = 0;
+    this.manualOrbitY = 0;
+    const targetDist = defaultDistance ?? this.sceneHintDistance ?? 7.5;
+    this.lastCameraDistance = targetDist;
+    if (this.onCameraDistanceChange) {
+      this.onCameraDistanceChange(parseFloat(targetDist.toFixed(1)));
+    }
   }
 
   private createProceduralSkybox(preset: string): THREE.CanvasTexture {
@@ -426,6 +504,11 @@ export class SceneManager {
 
     this.activeWorldId = worldId;
     this.activeScene = createVisualScene(worldId);
+
+    // Reset camera target and orientation to standard origin
+    this.cameraLookTarget.set(0, 0, 0);
+    this.camera.rotation.set(0, 0, 0);
+
     try {
       this.activeScene.init(this.renderer, this.scene);
       this.scene.add(this.activeScene.group);
@@ -436,9 +519,29 @@ export class SceneManager {
     // Apply camera hints if available
     if (this.activeScene?.getCameraHint) {
       const hint = this.activeScene.getCameraHint();
-      if (hint.fov) this.camera.fov = hint.fov;
+      if (hint.fov) {
+        this.sceneHintFov = hint.fov;
+        this.camera.fov = hint.fov;
+      }
+      if (hint.distance) {
+        this.sceneHintDistance = hint.distance;
+        this.lastCameraDistance = hint.distance;
+      }
+      if (hint.elevation !== undefined) {
+        this.sceneHintElevation = hint.elevation;
+      } else {
+        this.sceneHintElevation = 0.28;
+      }
       if (hint.target) this.cameraLookTarget.copy(hint.target);
       this.camera.updateProjectionMatrix();
+
+      if (this.onSceneHintLoaded) {
+        this.onSceneHintLoaded({
+          fov: hint.fov ?? 48,
+          distance: hint.distance ?? 7.5,
+          elevation: hint.elevation ?? this.sceneHintElevation,
+        });
+      }
     }
   }
 
@@ -459,7 +562,7 @@ export class SceneManager {
   public resetPreviewResolution(width: number, height: number): void {
     this.isExporting = false;
     if (this.isContextLost || !this.renderer || !this.composer) return;
-    const pixelRatio = Math.min(window.devicePixelRatio || 1, 2);
+    const pixelRatio = Math.min(window.devicePixelRatio || 1, 1.5);
     this.renderer.setPixelRatio(pixelRatio);
     this.composer.setPixelRatio(pixelRatio);
     this.resize(width, height);
@@ -494,19 +597,31 @@ export class SceneManager {
       if (!this.activeScene) return;
     }
 
+    // Smart Framing / Aspect Ratio Compensation
+    // Standard baseline is 16:9 widescreen (aspect ~ 1.7778).
+    // In Three.js, camera.fov is strictly vertical. When the viewport is narrower (e.g. 1:1 square or 9:16 portrait),
+    // the horizontal field of view shrinks. We pull the camera back with a smooth square-root ratio so the subject,
+    // orbits, and particle bounds remain fully framed and never cropped or zoomed in.
+    const baselineAspect = 16 / 9; // ~1.7778
+    const currentAspect = Math.max(0.2, this.camera.aspect || baselineAspect);
+    const aspectCompensation = currentAspect < baselineAspect
+      ? Math.max(1.0, Math.min(2.4, Math.sqrt(baselineAspect / currentAspect)))
+      : 1.0;
+
+    const effectiveBaseDist = (typeof sceneConfig.cameraDistance === 'number' && !isNaN(sceneConfig.cameraDistance) && sceneConfig.cameraDistance > 0)
+      ? sceneConfig.cameraDistance
+      : (this.sceneHintDistance ?? 7.5);
+    this.lastCameraDistance = effectiveBaseDist;
+
+    const effectiveFov = (typeof sceneConfig.cameraFov === 'number' && !isNaN(sceneConfig.cameraFov) && sceneConfig.cameraFov > 0)
+      ? sceneConfig.cameraFov
+      : (this.sceneHintFov ?? 48);
+
     // Camera field of view
-    if (this.camera.fov !== sceneConfig.cameraFov && (!sceneConfig.cameraDirector || !sceneConfig.cameraDirector.enabled)) {
-      this.camera.fov = sceneConfig.cameraFov;
+    if (this.camera.fov !== effectiveFov && (!sceneConfig.cameraDirector || !sceneConfig.cameraDirector.enabled)) {
+      this.camera.fov = effectiveFov;
       this.camera.updateProjectionMatrix();
     }
-
-    // Aspect Ratio Compensation
-    // When camera aspect ratio is vertical (e.g. 9:16 mobile) or 1:1 square,
-    // wide 3D visual geometry would get cut off on the sides.
-    // We compute an aspect framing compensation factor to pull the camera back gracefully.
-    const aspectCompensation = this.camera.aspect < 1.0
-      ? Math.min(1.85, 1.0 / (this.camera.aspect * 1.05))
-      : 1.0;
 
     const orbitSpeed = sceneConfig.cameraOrbitSpeed * (motionConfig.speed ?? 1.0);
     const camMovement = (motionConfig.cameraMovement ?? 1.0) * (motionConfig.intensity ?? 1.0);
@@ -544,79 +659,82 @@ export class SceneManager {
         this.directorShotIndex = (this.directorShotIndex + 1) % 6;
         const rollLimit = (director.rollAngle ?? 12) * (Math.PI / 180);
         this.directorTargetRoll = (Math.random() - 0.5) * 2 * rollLimit;
-        this.directorZoomMultiplier = 0.82; // Kinetic punch-in on cut
+        this.directorZoomMultiplier = 0.96; // Gentle cinematic impulse on cut (never violently punches in)
       }
 
       this.directorRollAngle += (this.directorTargetRoll - this.directorRollAngle) * 0.1;
-      this.directorZoomMultiplier += (1.0 - this.directorZoomMultiplier) * 0.08;
+      this.directorZoomMultiplier += (1.0 - this.directorZoomMultiplier) * 0.12;
 
       const baseSpeed = orbitSpeed * 0.6;
       let shotDistanceMult = 1.0;
 
-      // Automated director shot styles
+      // Automated director shot styles (wide and framing-preserving so surrounding particles and halo are always visible)
       if (director.style === 'kinetic-zoom') {
         this.directorCurrentAngleX += delta * baseSpeed * 0.9;
-        this.directorCurrentAngleY = 0.05 + Math.sin(elapsedTime * 0.8) * 0.15;
-        shotDistanceMult = 0.72 * (1.0 - features.beatPulse * 0.22);
+        this.directorCurrentAngleY = 0.15 + Math.sin(elapsedTime * 0.8) * 0.12;
+        // Expands framing gently on beats rather than zooming in and losing particles
+        shotDistanceMult = 1.15 + (features.beatPulse * 0.12);
       } else if (director.style === 'spiral-dive') {
-        this.directorCurrentAngleX += delta * baseSpeed * 1.6;
-        this.directorCurrentAngleY = Math.sin(elapsedTime * 0.6) * 0.45;
-        shotDistanceMult = 0.9 + Math.cos(elapsedTime * 0.8) * 0.25;
+        this.directorCurrentAngleX += delta * baseSpeed * 1.5;
+        this.directorCurrentAngleY = 0.2 + Math.sin(elapsedTime * 0.6) * 0.25;
+        shotDistanceMult = 1.2 + Math.cos(elapsedTime * 0.6) * 0.12;
       } else if (director.style === 'bullet-time') {
         this.directorCurrentAngleX += delta * baseSpeed * 0.3;
-        this.directorCurrentAngleY = Math.sin(elapsedTime * 0.4) * 0.12;
-        shotDistanceMult = 1.05;
+        this.directorCurrentAngleY = 0.22 + Math.sin(elapsedTime * 0.4) * 0.1;
+        shotDistanceMult = 1.25;
       } else if (director.style === 'wide-orbit') {
-        this.directorCurrentAngleX += delta * baseSpeed * 1.1;
-        this.directorCurrentAngleY = 0.18 + Math.sin(elapsedTime * 0.4) * 0.08;
-        shotDistanceMult = 1.3;
+        this.directorCurrentAngleX += delta * baseSpeed * 1.0;
+        this.directorCurrentAngleY = 0.28 + Math.sin(elapsedTime * 0.4) * 0.08;
+        shotDistanceMult = 1.45;
       } else {
         // dynamic-flow or cinematic-cuts cycle through shots
         switch (this.directorShotIndex) {
           case 0: // Wide orbit
-            this.directorCurrentAngleX += delta * baseSpeed * 1.1;
-            this.directorCurrentAngleY = 0.15 + Math.sin(elapsedTime * 0.4) * 0.1;
-            shotDistanceMult = 1.25;
+            this.directorCurrentAngleX += delta * baseSpeed * 1.0;
+            this.directorCurrentAngleY = 0.25 + Math.sin(elapsedTime * 0.4) * 0.1;
+            shotDistanceMult = 1.35;
             break;
-          case 1: // Kinetic punch
+          case 1: // Kinetic punch (moderate framing, pulling back on beat so particles burst outward)
             this.directorCurrentAngleX += delta * baseSpeed * 0.8;
-            this.directorCurrentAngleY = 0.05 + Math.sin(elapsedTime * 0.8) * 0.15;
-            shotDistanceMult = 0.75 * (1.0 - features.beatPulse * 0.18);
+            this.directorCurrentAngleY = 0.18 + Math.sin(elapsedTime * 0.8) * 0.1;
+            shotDistanceMult = 1.15 + (features.beatPulse * 0.1);
             break;
           case 2: // Hero low angle
             this.directorCurrentAngleX += delta * baseSpeed * 0.5;
-            this.directorCurrentAngleY = -0.32 + Math.sin(elapsedTime * 0.3) * 0.08;
-            shotDistanceMult = 0.95;
+            this.directorCurrentAngleY = -0.18 + Math.sin(elapsedTime * 0.3) * 0.08;
+            shotDistanceMult = 1.18;
             break;
           case 3: // Top-down vortex
-            this.directorCurrentAngleX += delta * baseSpeed * 1.4;
-            this.directorCurrentAngleY = 0.82;
-            shotDistanceMult = 1.15;
+            this.directorCurrentAngleX += delta * baseSpeed * 1.2;
+            this.directorCurrentAngleY = 0.75;
+            shotDistanceMult = 1.32;
             break;
           case 4: // Dutch tilt sweep
-            this.directorCurrentAngleX += delta * baseSpeed * 1.0;
-            this.directorCurrentAngleY = 0.22;
-            shotDistanceMult = 0.92;
+            this.directorCurrentAngleX += delta * baseSpeed * 0.9;
+            this.directorCurrentAngleY = 0.25;
+            shotDistanceMult = 1.22;
             break;
           case 5: // Bullet time drift
           default:
             this.directorCurrentAngleX += delta * baseSpeed * 0.35;
-            this.directorCurrentAngleY = Math.sin(elapsedTime * 0.5) * 0.2;
-            shotDistanceMult = 1.05;
+            this.directorCurrentAngleY = 0.22 + Math.sin(elapsedTime * 0.5) * 0.12;
+            shotDistanceMult = 1.2;
             break;
         }
       }
 
-      const effectiveDist = (sceneConfig.cameraDistance * depthParallax * aspectCompensation * shotDistanceMult * this.directorZoomMultiplier)
+      // Guarantee that effectiveDist never falls below user's base distance setting
+      const rawDist = (effectiveBaseDist * depthParallax * aspectCompensation * shotDistanceMult * this.directorZoomMultiplier)
         + (features.beatPulse * 0.35 * targets.cameraMotion * camMovement);
+      const effectiveDist = Math.max(effectiveBaseDist * 0.98, rawDist);
 
       const totalAngleX = this.directorCurrentAngleX + this.manualOrbitX;
       const totalAngleY = this.directorCurrentAngleY + this.manualOrbitY;
 
       this.targetCameraPos.set(
-        Math.sin(totalAngleX) * Math.cos(totalAngleY) * effectiveDist,
-        Math.sin(totalAngleY) * effectiveDist + (Math.sin(elapsedTime * 0.8 * (motionConfig.speed ?? 1.0)) * 0.25 * targets.cameraMotion * camMovement),
-        Math.cos(totalAngleX) * Math.cos(totalAngleY) * effectiveDist
+        this.cameraLookTarget.x + Math.sin(totalAngleX) * Math.cos(totalAngleY) * effectiveDist,
+        this.cameraLookTarget.y + Math.sin(totalAngleY) * effectiveDist + (Math.sin(elapsedTime * 0.8 * (motionConfig.speed ?? 1.0)) * 0.25 * targets.cameraMotion * camMovement),
+        this.cameraLookTarget.z + Math.cos(totalAngleX) * Math.cos(totalAngleY) * effectiveDist
       );
 
       // Transient camera shake jitter on kick drops
@@ -628,9 +746,9 @@ export class SceneManager {
         this.targetCameraPos.z += (Math.random() - 0.5) * shakeMag;
       }
 
-      // Dynamic FOV pulse on drops
+      // Dynamic FOV pulse on drops (gentle expand rather than claustrophobic zoom)
       const fovReact = director.fovReactivity ?? 1.0;
-      const targetFov = sceneConfig.cameraFov + (features.beatPulse * 6.5 * fovReact);
+      const targetFov = sceneConfig.cameraFov + (features.beatPulse * 2.0 * fovReact);
       this.camera.fov += (targetFov - this.camera.fov) * 0.15;
       this.camera.updateProjectionMatrix();
 
@@ -643,18 +761,26 @@ export class SceneManager {
         this.orbitAngle += delta * orbitSpeed * (0.8 + targets.cameraMotion * camMovement * 0.4);
       }
 
-      const dist = (sceneConfig.cameraDistance * depthParallax * aspectCompensation) + (features.beatPulse * 0.35 * targets.cameraMotion * camMovement);
+      const dist = Math.max(
+        effectiveBaseDist,
+        (effectiveBaseDist * depthParallax * aspectCompensation) + (features.beatPulse * 0.35 * targets.cameraMotion * camMovement)
+      );
       const totalAngleX = this.orbitAngle + this.manualOrbitX;
-      const totalAngleY = this.manualOrbitY;
+      const baseElevation = this.sceneHintElevation ?? 0.28;
+      const totalAngleY = Math.max(-Math.PI * 0.44, Math.min(Math.PI * 0.44, baseElevation + this.manualOrbitY));
+
+      const swayY = sceneConfig.cameraAutoOrbit
+        ? (Math.sin(elapsedTime * 0.8 * (motionConfig.speed ?? 1.0)) * 0.25 * targets.cameraMotion * camMovement)
+        : 0;
 
       this.targetCameraPos.set(
-        Math.sin(totalAngleX) * Math.cos(totalAngleY) * dist,
-        Math.sin(totalAngleY) * dist + (Math.sin(elapsedTime * 0.8 * (motionConfig.speed ?? 1.0)) * 0.25 * targets.cameraMotion * camMovement),
-        Math.cos(totalAngleX) * Math.cos(totalAngleY) * dist
+        this.cameraLookTarget.x + Math.sin(totalAngleX) * Math.cos(totalAngleY) * dist,
+        this.cameraLookTarget.y + Math.sin(totalAngleY) * dist + swayY,
+        this.cameraLookTarget.z + Math.cos(totalAngleX) * Math.cos(totalAngleY) * dist
       );
 
       // Smooth camera damping
-      this.camera.position.lerp(this.targetCameraPos, 0.1);
+      this.camera.position.lerp(this.targetCameraPos, 0.15);
       this.camera.lookAt(this.cameraLookTarget);
       this.camera.rotation.z = 0;
     }

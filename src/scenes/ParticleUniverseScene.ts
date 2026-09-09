@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { IVisualScene, SceneRenderContext } from './BaseScene';
+import { getSoftParticleTexture } from '../utils/particleTexture';
 
 export class ParticleUniverseScene implements IVisualScene {
   public group = new THREE.Group();
@@ -56,15 +57,18 @@ export class ParticleUniverseScene implements IVisualScene {
     this.geometry.setAttribute('color', new THREE.BufferAttribute(this.colors, 3));
 
     this.material = new THREE.PointsMaterial({
-      size: 0.045,
+      size: 0.20,
+      map: getSoftParticleTexture(),
       vertexColors: true,
       transparent: true,
-      opacity: 0.85,
+      opacity: 0.92,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
     });
 
     this.points = new THREE.Points(this.geometry, this.material);
+    this.points.frustumCulled = false;
+    this.points.renderOrder = 2;
     this.group.add(this.points);
   }
 
@@ -142,6 +146,10 @@ export class ParticleUniverseScene implements IVisualScene {
     this.geometry.attributes.position.needsUpdate = true;
     this.geometry.attributes.color.needsUpdate = true;
 
+    if (this.material) {
+      this.material.size = 0.20 * (1.0 + beat * 0.35 + ctx.effects.glow * 0.2);
+    }
+
     // Slow cinematic camera group drift
     this.group.rotation.y += ctx.delta * 0.15;
     this.group.rotation.x = Math.sin(this.time * 0.2) * 0.1 * ctx.targets.cameraMotion;
@@ -150,7 +158,7 @@ export class ParticleUniverseScene implements IVisualScene {
   public getCameraHint() {
     return {
       fov: 50,
-      distance: 8.0,
+      distance: 8.8,
       target: new THREE.Vector3(0, 0, 0),
     };
   }

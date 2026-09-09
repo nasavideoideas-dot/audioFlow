@@ -29,5 +29,5 @@ export interface IVisualScene {
   init(renderer: THREE.WebGLRenderer, scene: THREE.Scene): void;
   update(ctx: SceneRenderContext): void;
   dispose(): void;
-  getCameraHint?(): { fov?: number; distance?: number; target?: THREE.Vector3 };
+  getCameraHint?(): { fov?: number; distance?: number; elevation?: number; target?: THREE.Vector3 };
 }

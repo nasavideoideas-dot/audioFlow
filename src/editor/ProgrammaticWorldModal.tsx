@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import { createPortal } from 'react-dom';
 import * as THREE from 'three';
 import {
   X,
@@ -34,6 +35,7 @@ import {
   createNewProgrammaticWorld,
 } from '../scenes/programmaticWorldStorage';
 import { ProgrammaticPreviewViewport } from './ProgrammaticPreviewViewport';
+import { AudioSensitivities, MotionConfig } from '../types';
 
 interface ProgrammaticWorldModalProps {
   isOpen: boolean;
@@ -41,6 +43,8 @@ interface ProgrammaticWorldModalProps {
   editingWorld?: ProgrammaticWorldDefinition | null;
   onWorldSavedAndSelected: (worldId: string) => void;
   onWorldDeleted?: (worldId: string) => void;
+  audioSensitivities?: AudioSensitivities;
+  motionConfig?: MotionConfig;
 }
 
 const CATEGORY_PRESETS = [
@@ -77,6 +81,8 @@ export const ProgrammaticWorldModal: React.FC<ProgrammaticWorldModalProps> = ({
   editingWorld,
   onWorldSavedAndSelected,
   onWorldDeleted,
+  audioSensitivities,
+  motionConfig,
 }) => {
   const [selectedTemplateIndex, setSelectedTemplateIndex] = useState(0);
   const [worldId, setWorldId] = useState<string>('');
@@ -297,8 +303,8 @@ export const ProgrammaticWorldModal: React.FC<ProgrammaticWorldModalProps> = ({
 
   const lineCount = code.split('\n').length;
 
-  return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/85 backdrop-blur-md animate-in fade-in duration-200">
+  const modalContent = (
+    <div className="fixed inset-0 z-[100] flex items-center justify-center p-3 sm:p-4 bg-black/85 backdrop-blur-md animate-in fade-in duration-200">
       <div
         className="w-full max-w-7xl h-[94vh] bg-[#0c0f17] border border-[#232938] rounded-2xl shadow-2xl flex flex-col overflow-hidden text-neutral-200"
         onClick={(e) => e.stopPropagation()}
@@ -573,6 +579,8 @@ export const ProgrammaticWorldModal: React.FC<ProgrammaticWorldModalProps> = ({
                     className="w-full h-full"
                     showAudioControls={true}
                     interactiveCamera={true}
+                    audioSensitivities={audioSensitivities}
+                    motionConfig={motionConfig}
                     onCameraChange={(fov, dist) => {
                       setCameraDistance(dist);
                     }}
@@ -757,6 +765,8 @@ export const ProgrammaticWorldModal: React.FC<ProgrammaticWorldModalProps> = ({
                       className="w-full h-full"
                       showAudioControls={true}
                       interactiveCamera={true}
+                      audioSensitivities={audioSensitivities}
+                      motionConfig={motionConfig}
                       onCameraChange={(fov, dist) => {
                         setCameraDistance(dist);
                       }}
@@ -1057,4 +1067,8 @@ export const ProgrammaticWorldModal: React.FC<ProgrammaticWorldModalProps> = ({
       </div>
     </div>
   );
+
+  return typeof document !== 'undefined'
+    ? createPortal(modalContent, document.body)
+    : modalContent;
 };

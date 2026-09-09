@@ -7,7 +7,7 @@ interface TextOverlayProps {
   currentTime?: number;
 }
 
-export const TextOverlay: React.FC<TextOverlayProps> = ({ config, beatPulse, currentTime = 0 }) => {
+export const TextOverlay: React.FC<TextOverlayProps> = React.memo(({ config, beatPulse, currentTime = 0 }) => {
   const hasMetadata = !!(config.artist || config.songTitle || config.customText);
   const hasLyrics = !!(config.enableLyrics && config.lyrics && config.lyrics.length > 0);
 
@@ -195,5 +195,5 @@ export const TextOverlay: React.FC<TextOverlayProps> = ({ config, beatPulse, cur
       )}
     </>
   );
-};
+});
 

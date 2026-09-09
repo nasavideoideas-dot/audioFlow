@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { createPortal } from 'react-dom';
 import {
   X,
   Sparkles,
@@ -240,7 +241,7 @@ export const CustomShaderTemplateModal: React.FC<CustomShaderTemplateModalProps>
 
   if (!isOpen) return null;
 
-  return (
+  const modalContent = (
     <div
       id="custom-shader-template-modal-backdrop"
       onClick={onClose}
@@ -604,4 +605,8 @@ export const CustomShaderTemplateModal: React.FC<CustomShaderTemplateModalProps>
       </div>
     </div>
   );
+
+  return typeof document !== 'undefined'
+    ? createPortal(modalContent, document.body)
+    : modalContent;
 };

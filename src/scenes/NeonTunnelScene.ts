@@ -100,15 +100,15 @@ export class NeonTunnelScene implements IVisualScene {
       mat.opacity = fade * (0.4 + treble * 0.5 * ctx.targets.glowIntensity + beat * 0.4 * ctx.targets.scalePulse);
     }
 
-    // Camera impulse on beat modulated by motion cameraMovement
-    ctx.camera.position.z = 1.0 - beat * 0.6 * ctx.targets.cameraMotion * cameraMovement;
-    ctx.camera.rotation.z = Math.sin(this.rotationAngle * 0.5) * 0.08 * (1.0 + ctx.targets.cameraMotion * 0.5 * cameraMovement);
+    // Tunnel group impulse on beat modulated by motion cameraMovement (avoids clobbering camera setup)
+    this.group.position.z = beat * 0.6 * ctx.targets.cameraMotion * cameraMovement;
+    this.group.rotation.z = Math.sin(this.rotationAngle * 0.5) * 0.08 * (1.0 + ctx.targets.cameraMotion * 0.5 * cameraMovement);
   }
 
   public getCameraHint() {
     return {
       fov: 65,
-      distance: 1.0,
+      distance: 6.0,
       target: new THREE.Vector3(0, 0, -20),
     };
   }
