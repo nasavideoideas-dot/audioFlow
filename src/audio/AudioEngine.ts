@@ -95,8 +95,15 @@ export class AudioEngine {
     this.notify();
   }
 
-  public play(): void {
+  public async play(): Promise<void> {
     const ctx = this.ensureContext();
+    if (ctx.state === 'suspended') {
+      try {
+        await ctx.resume();
+      } catch (err) {
+        console.warn('AudioContext resume failed', err);
+      }
+    }
     if (this.isPlaying || !this.audioBuffer) return;
 
     // Create source
@@ -253,11 +260,43 @@ export class AudioEngine {
   }
 
   /**
-   * Returns a MediaStream with the live audio track for video recorder export
+   * Returns a MediaStream with the live audio track for video recorder export.
+   * Guarantees context is resumed and provides a freshly connected MediaStreamDestinationNode.
    */
-  public getExportAudioStream(): MediaStream | null {
-    this.ensureContext();
-    return this.exportDestination?.stream || null;
+  public async getExportAudioStream(): Promise<MediaStream | null> {
+    const ctx = this.ensureContext();
+    if (ctx.state === 'suspended') {
+      try {
+        await ctx.resume();
+      } catch (err) {
+        console.warn('Could not resume AudioContext for export', err);
+      }
+    }
+
+    try {
+      // Re-create export destination node on the active AudioContext
+      if (this.exportGainNode) {
+        try {
+          this.exportGainNode.disconnect();
+        } catch {
+          // ignore
+        }
+      }
+
+      this.exportGainNode = ctx.createGain();
+      this.exportGainNode.gain.value = 1.0;
+      this.exportDestination = ctx.createMediaStreamDestination();
+
+      if (this.analyserNode) {
+        this.analyserNode.connect(this.exportGainNode);
+      }
+      this.exportGainNode.connect(this.exportDestination);
+
+      return this.exportDestination.stream;
+    } catch (e) {
+      console.warn('MediaStreamDestination creation failed for export', e);
+      return this.exportDestination?.stream || null;
+    }
   }
 
   /**

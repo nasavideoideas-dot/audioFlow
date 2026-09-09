@@ -917,14 +917,16 @@ export const EditorView: React.FC<EditorViewProps> = ({
             exportConfig: { ...prev.exportConfig, ...up },
           }))
         }
-        onPlayAudioForExport={() => {
+        onPlayAudioForExport={async () => {
           audioEngine.seek(0);
-          audioEngine.play();
+          await audioEngine.play();
         }}
         onStopAudioForExport={() => {
           audioEngine.pause();
         }}
-        getExportAudioStream={() => audioEngine.getExportAudioStream()}
+        getExportAudioStream={async () => {
+          return await audioEngine.getExportAudioStream();
+        }}
         onPrepareExportResolution={(width, height) => {
           sceneManagerRef.current?.setExportResolution(width, height);
         }}

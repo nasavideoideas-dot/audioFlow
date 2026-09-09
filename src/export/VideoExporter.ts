@@ -367,27 +367,41 @@ export class VideoExporter {
       this.recordedChunks = [];
       this.isRecording = true;
 
-      // Select supported mime types
-      const mp4Mimes = [
+      // Select supported mime types prioritizing audio-capable codecs
+      const hasAudio = !!(audioStream && audioStream.getAudioTracks().length > 0);
+
+      const mp4AudioMimes = [
         'video/mp4;codecs=avc1.42E01E,mp4a.40.2',
         'video/mp4;codecs=avc1,mp4a.40.2',
         'video/mp4;codecs=h264,aac',
-        'video/mp4',
+        'video/mp4;codecs=avc1,opus',
+        'video/mp4;codecs=h264,opus',
       ];
 
-      const webmMimes = [
+      const webmAudioMimes = [
         'video/webm;codecs=vp9,opus',
         'video/webm;codecs=vp8,opus',
         'video/webm;codecs=h264,opus',
-        'video/webm;codecs=vp9',
-        'video/webm;codecs=vp8',
         'video/webm',
       ];
 
-      const testList = format === 'mp4' ? [...mp4Mimes, ...webmMimes] : [...webmMimes, ...mp4Mimes];
+      let candidateList: string[];
+      if (format === 'mp4') {
+        // Test MP4 formats with audio first. If the browser lacks audio support for MP4 (e.g. Chrome MediaRecorder lacks AAC),
+        // fallback to WebM with Opus so audio is preserved rather than producing a silent MP4 file.
+        candidateList = hasAudio
+          ? [...mp4AudioMimes, ...webmAudioMimes, 'video/mp4']
+          : [...mp4AudioMimes, 'video/mp4', ...webmAudioMimes];
+      } else {
+        candidateList = [
+          ...webmAudioMimes,
+          ...mp4AudioMimes,
+          'video/webm',
+        ];
+      }
 
       let selectedMime = '';
-      for (const m of testList) {
+      for (const m of candidateList) {
         if (typeof MediaRecorder !== 'undefined' && MediaRecorder.isTypeSupported(m)) {
           selectedMime = m;
           break;
@@ -411,6 +425,18 @@ export class VideoExporter {
       this.compositeCanvas.width = width;
       this.compositeCanvas.height = height;
       const compCtx = this.compositeCanvas.getContext('2d', { alpha: false });
+
+      // Prime composite canvas with an initial frame before captureStream
+      if (compCtx) {
+        compCtx.fillStyle = '#050608';
+        compCtx.fillRect(0, 0, width, height);
+        try {
+          compCtx.drawImage(canvas, 0, 0, width, height);
+        } catch {
+          // ignore
+        }
+      }
+
       const streamToCapture: HTMLCanvasElement = this.compositeCanvas;
 
       // Capture video stream from the canvas
@@ -436,6 +462,7 @@ export class VideoExporter {
       if (audioStream) {
         const audioTracks = audioStream.getAudioTracks();
         if (audioTracks.length > 0) {
+          audioTracks[0].enabled = true;
           tracksToRecord.push(audioTracks[0]);
         }
       }
@@ -456,7 +483,7 @@ export class VideoExporter {
       const recorderOptions: MediaRecorderOptions = {
         mimeType: selectedMime,
         videoBitsPerSecond: videoBitrate,
-        audioBitsPerSecond: 320000, // 320 kbps high fidelity audio
+        audioBitsPerSecond: 192000, // 192 kbps high fidelity audio
       };
 
       try {
@@ -635,38 +662,6 @@ export class VideoExporter {
           }
         }, 200);
       }
-
-      this.mediaRecorder.onstop = () => {
-        this.cleanup();
-
-        const blob = new Blob(this.recordedChunks, { type: selectedMime });
-        const url = URL.createObjectURL(blob);
-        const sizeMb = Math.round((blob.size / (1024 * 1024)) * 100) / 100;
-        const fileExt = selectedMime.includes('mp4') ? 'mp4' : 'webm';
-
-        onProgress({
-          progress: 100,
-          currentSec: Math.round(durationSec),
-          totalSec: Math.round(durationSec),
-          estimatedRemainingSec: 0,
-          isRendering: false,
-          isComplete: true,
-          blobUrl: url,
-          fileSizeMb: sizeMb,
-          mimeType: selectedMime,
-          fileExtension: fileExt,
-        });
-
-        resolve(url);
-      };
-
-      this.mediaRecorder.onerror = (e) => {
-        this.cleanup();
-        reject(e);
-      };
-
-      // Start capturing slices every 100ms
-      this.mediaRecorder.start(100);
     });
   }
 

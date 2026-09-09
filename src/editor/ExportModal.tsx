@@ -23,9 +23,9 @@ interface ExportModalProps {
   project: Project;
   canvas: HTMLCanvasElement | null;
   onUpdateExportConfig: (cfg: Partial<ExportConfig>) => void;
-  onPlayAudioForExport: () => void;
+  onPlayAudioForExport: () => Promise<void> | void;
   onStopAudioForExport: () => void;
-  getExportAudioStream: () => MediaStream | null;
+  getExportAudioStream: () => Promise<MediaStream | null> | MediaStream | null;
   onPrepareExportResolution: (width: number, height: number) => void;
   onResetPreviewResolution: () => void;
   getBeatPulse?: () => number;
@@ -72,10 +72,10 @@ export const ExportModal: React.FC<ExportModalProps> = ({
     onPrepareExportResolution(width, height);
 
     // 2. Start audio playback from time 0 for synchronized audio recording
-    onPlayAudioForExport();
+    await onPlayAudioForExport();
 
     // 3. Obtain the live audio track stream from Web Audio API
-    const audioStream = getExportAudioStream();
+    const audioStream = await getExportAudioStream();
 
     const duration = currentDuration;
     const fps = project.exportConfig.fps || 30;
