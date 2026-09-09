@@ -19,10 +19,7 @@ import {
   Globe,
   Image,
   Clapperboard,
-  Share2,
-  Code,
   Code2,
-  Copy,
   Check,
   Plus,
   Trash2,
@@ -50,12 +47,6 @@ import { VISUAL_WORLDS, getDefaultCameraHint } from '../scenes/sceneRegistry';
 import { getAllShaderTemplates, ShaderTemplateDefinition } from '../shaders/shaderTemplates';
 import { getExportDimensions } from '../export/VideoExporter';
 import { DEMO_TRACKS } from '../audio/demoTracks';
-import {
-  exportShaderToGlslFile,
-  exportThreeJsScriptFile,
-  generateShareableUrlHash,
-  readUploadedCodeFile,
-} from '../utils/shareUtils';
 import {
   saveCustomShaderTemplate,
   deleteCustomShaderTemplate,
@@ -186,21 +177,12 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = React.memo(({
         });
       }
     }
-    setImportFeedback({
-      status: 'success',
-      message: `Deleted custom shader "${tmpl.name}"`,
-    });
-    setTimeout(() => {
-      setImportFeedback(null);
-    }, 3500);
   };
-  const [shareUrlCopied, setShareUrlCopied] = useState(false);
-  const [importFeedback, setImportFeedback] = useState<{ status: 'success' | 'error'; message: string } | null>(null);
+
   const [newLyricText, setNewLyricText] = useState('');
   const [newLyricSecondary, setNewLyricSecondary] = useState('');
   const [newLyricTime, setNewLyricTime] = useState(0);
   const [newLyricDuration, setNewLyricDuration] = useState(4);
-  const codeFileInputRef = useRef<HTMLInputElement>(null);
   const skyboxFileInputRef = useRef<HTMLInputElement>(null);
 
   const SAMPLE_LYRICS: LyricCard[] = [
@@ -211,22 +193,6 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = React.memo(({
     { id: '5', time: 19.5, duration: 6.5, text: 'Harmonics resonate beyond the horizon', secondaryText: 'Echoing into the Void' },
     { id: '6', time: 26.0, duration: 6.0, text: 'Infinite audio flow in pure chromatic sync', secondaryText: 'Outro' },
   ];
-
-  const handleCopyShareUrl = () => {
-    const url = generateShareableUrlHash({
-      name: textConfig.songTitle || 'AUDIOFLOW Visual World',
-      worldId: sceneConfig.worldId,
-      primaryColor: sceneConfig.primaryColor,
-      secondaryColor: sceneConfig.secondaryColor,
-      accentColor: sceneConfig.accentColor,
-      shaderConfig: sceneConfig.shaderTemplate,
-      customGlslFragment: sceneConfig.shaderTemplate?.customGlslFragment,
-      customGlslVertex: sceneConfig.shaderTemplate?.customGlslVertex,
-    });
-    navigator.clipboard.writeText(url);
-    setShareUrlCopied(true);
-    setTimeout(() => setShareUrlCopied(false), 2500);
-  };
 
   const handleSkyboxFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -244,95 +210,6 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = React.memo(({
       });
     };
     reader.readAsDataURL(file);
-  };
-
-  const handleCodeFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-
-    try {
-      const res = await readUploadedCodeFile(file);
-      const cleanFrag = res.fragment || (res.type === 'glsl' ? res.content : undefined);
-      const cleanVert = res.vertex;
-
-      if (!cleanFrag) {
-        throw new Error('No valid GLSL fragment shader found in file. Please ensure the file contains fragmentShader code.');
-      }
-
-      const sanitizedFrag = cleanFrag ? sanitizeShaderGlsl(cleanFrag) : undefined;
-      const sanitizedVert = cleanVert ? sanitizeShaderGlsl(cleanVert) : undefined;
-
-      const templateId = `imported-${Date.now()}`;
-      const templateName = res.name || 'Imported Custom Shader';
-
-      const pCol = res.primaryColor || sceneConfig.shaderTemplate?.primaryColor || sceneConfig.primaryColor || '#05d9ff';
-      const sCol = res.secondaryColor || sceneConfig.shaderTemplate?.secondaryColor || sceneConfig.secondaryColor || '#c042ff';
-      const aCol = res.accentColor || sceneConfig.shaderTemplate?.accentColor || sceneConfig.accentColor || '#ffc037';
-
-      // Register into custom shader library
-      saveCustomShaderTemplate({
-        id: templateId,
-        name: templateName,
-        category: 'Imported',
-        tagline: `Imported from ${file.name}`,
-        description: `Imported GLSL shader file (${file.name}). Fully audio-reactive with custom shader parameters.`,
-        audioSignature: 'Audio Spectrum & Beat Surge',
-        geometryType: 'plane',
-        isCustom: true,
-        defaultParams: {
-          speed: sceneConfig.shaderTemplate?.speed ?? 1.0,
-          intensity: sceneConfig.shaderTemplate?.intensity ?? 1.3,
-          audioReactivity: sceneConfig.shaderTemplate?.audioReactivity ?? 1.4,
-          complexity: sceneConfig.shaderTemplate?.complexity ?? 3.0,
-          wireframe: false,
-          primaryColor: pCol,
-          secondaryColor: sCol,
-          accentColor: aCol,
-        },
-        vertexShader: sanitizedVert || '',
-        fragmentShader: sanitizedFrag || '',
-      });
-
-      // Update scene configuration and switch active visual world to shader-library
-      onUpdateScene({
-        worldId: 'shader-library',
-        primaryColor: pCol,
-        secondaryColor: sCol,
-        accentColor: aCol,
-        wireframe: false,
-        shaderTemplate: {
-          ...(sceneConfig.shaderTemplate || DEFAULT_SHADER_TEMPLATE_CONFIG),
-          activeTemplate: templateId,
-          customGlslFragment: sanitizedFrag,
-          customGlslVertex: sanitizedVert,
-          wireframe: false,
-          primaryColor: pCol,
-          secondaryColor: sCol,
-          accentColor: aCol,
-        },
-      });
-
-      setIsGLSLExpanded(true);
-      setImportFeedback({
-        status: 'success',
-        message: `Imported "${file.name}" live into 3D view!`,
-      });
-      setTimeout(() => {
-        setImportFeedback(null);
-      }, 4000);
-    } catch (err) {
-      console.error('Failed to import code file:', err);
-      setImportFeedback({
-        status: 'error',
-        message: `Failed to import "${file.name}": ${(err as Error).message}`,
-      });
-      setTimeout(() => {
-        setImportFeedback(null);
-      }, 5000);
-    } finally {
-      // Reset input value so re-uploading the same file triggers onChange
-      e.target.value = '';
-    }
   };
 
   useEffect(() => {
@@ -1650,140 +1527,6 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = React.memo(({
                     }}
                     className="accent-cyan-400 cursor-pointer w-3.5 h-3.5"
                   />
-                </div>
-              </div>
-            </div>
-
-            {/* Community World Sharing & File Import Section */}
-            <div className="pt-2 border-t border-[#1b2029]">
-              <div className="flex items-center justify-between mb-2">
-                <label className="text-neutral-300 font-medium flex items-center gap-1.5 text-xs">
-                  <Share2 size={13} className="text-emerald-400" />
-                  Community Sharing & File Import
-                </label>
-                <span className="text-[9px] font-mono text-emerald-400/80 px-1.5 py-0.5 rounded bg-emerald-950/60 border border-emerald-800/40">
-                  Developer Power
-                </span>
-              </div>
-
-              <div className="space-y-2.5 bg-[#12151c] p-3 rounded-lg border border-[#1e232d]">
-                {/* Export & Import Action Buttons */}
-                <div className="grid grid-cols-2 gap-2">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      exportThreeJsScriptFile(
-                        active3DWorld?.name || 'audioflow_world',
-                        {
-                          id: 'temp',
-                          name: 'Exported World',
-                          createdAt: Date.now(),
-                          updatedAt: Date.now(),
-                          audioFileName: audioTrackMeta?.name || 'Track.mp3',
-                          audioFileSize: audioTrackMeta?.size || 0,
-                          audioDuration: audioTrackMeta?.duration || 120,
-                          audioMimeType: 'audio/mpeg',
-                          visualPreset: 'Custom',
-                          sceneConfig,
-                          audioSensitivities,
-                          motionConfig,
-                          effectsConfig,
-                          textConfig,
-                          exportConfig,
-                          mappings: [],
-                          markers: [],
-                        }
-                      );
-                    }}
-                    className="p-2 rounded bg-[#0b0e14] hover:bg-[#161a24] border border-[#232a38] text-neutral-300 text-xs font-medium flex items-center justify-center gap-1.5 transition cursor-pointer"
-                    title="Export Three.js script (.js) with instancing helpers"
-                  >
-                    <Code size={13} className="text-sky-400" />
-                    <span>Save .js Script</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const frag = sceneConfig.shaderTemplate?.customGlslFragment || '// Shader Code';
-                      const vert = sceneConfig.shaderTemplate?.customGlslVertex;
-                      exportShaderToGlslFile(active3DWorld?.name || 'audioflow_shader', frag, vert);
-                    }}
-                    className="p-2 rounded bg-[#0b0e14] hover:bg-[#161a24] border border-[#232a38] text-neutral-300 text-xs font-medium flex items-center justify-center gap-1.5 transition cursor-pointer"
-                    title="Export GLSL shader code (.glsl)"
-                  >
-                    <Sparkles size={13} className="text-pink-400" />
-                    <span>Save .glsl Shader</span>
-                  </button>
-                </div>
-
-                <div className="grid grid-cols-2 gap-2">
-                  <button
-                    type="button"
-                    onClick={() => codeFileInputRef.current?.click()}
-                    className="p-2 rounded bg-[#0b0e14] hover:bg-[#161a24] border border-[#232a38] text-neutral-300 text-xs font-medium flex items-center justify-center gap-1.5 transition cursor-pointer"
-                    title="Import a .js or .glsl script from disk"
-                  >
-                    <Upload size={13} className="text-amber-400" />
-                    <span>Import .js / .glsl</span>
-                  </button>
-                  <input
-                    type="file"
-                    ref={codeFileInputRef}
-                    accept=".js,.glsl,.frag,.vert,.txt"
-                    onChange={handleCodeFileUpload}
-                    className="hidden"
-                  />
-
-                  <button
-                    type="button"
-                    onClick={handleCopyShareUrl}
-                    className="p-2 rounded bg-emerald-950/40 hover:bg-emerald-900/40 border border-emerald-500/40 text-emerald-200 text-xs font-medium flex items-center justify-center gap-1.5 transition cursor-pointer"
-                    title="Generate shareable URL with code preloaded in hash"
-                  >
-                    {shareUrlCopied ? (
-                      <>
-                        <Check size={13} className="text-emerald-400" />
-                        <span>Link Copied!</span>
-                      </>
-                    ) : (
-                      <>
-                        <Copy size={13} className="text-emerald-400" />
-                        <span>Copy Share URL</span>
-                      </>
-                    )}
-                  </button>
-                </div>
-
-                {/* Import status message */}
-                {importFeedback && (
-                  <div
-                    className={`p-2 rounded text-xs flex items-center gap-2 border animate-in fade-in duration-200 ${
-                      importFeedback.status === 'success'
-                        ? 'bg-emerald-950/60 border-emerald-500/50 text-emerald-300'
-                        : 'bg-rose-950/60 border-rose-500/50 text-rose-300'
-                    }`}
-                  >
-                    {importFeedback.status === 'success' ? (
-                      <Check size={14} className="text-emerald-400 shrink-0" />
-                    ) : (
-                      <AlertCircle size={14} className="text-rose-400 shrink-0" />
-                    )}
-                    <span className="font-medium truncate">{importFeedback.message}</span>
-                  </div>
-                )}
-
-                {/* Built-in Instancing Helpers info pill */}
-                <div className="p-2 rounded bg-[#0b0e14] border border-[#1b2029] text-[10px] text-neutral-400 space-y-1">
-                  <span className="font-semibold text-neutral-300 block">Multi-Mesh Instancing Helpers:</span>
-                  <p className="font-mono text-sky-300/80 leading-relaxed">
-                    • createAudioGrid() <br />
-                    • createParticleCloud() <br />
-                    • createAudioRings()
-                  </p>
-                  <span className="text-[9px] text-neutral-500 block pt-0.5">
-                    Pre-bundled in scripts for maximum 60 FPS performance with 50,000+ elements.
-                  </span>
                 </div>
               </div>
             </div>
