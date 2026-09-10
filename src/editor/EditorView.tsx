@@ -262,12 +262,27 @@ export const EditorView: React.FC<EditorViewProps> = ({
     window.addEventListener('audioflow:webgl-context-restored', onContextRestored);
     window.addEventListener('audioflow:modal-active', onModalActive);
 
-    // Resize observer
+    // Resize observer with rAF scheduling to eliminate ResizeObserver loop notifications
+    let resizeRaf: number | null = null;
+    let lastW = 0;
+    let lastH = 0;
+
     const resizeObserver = new ResizeObserver((entries) => {
-      for (const entry of entries) {
-        const { width, height } = entry.contentRect;
-        manager?.resize(width, height);
+      const entry = entries[0];
+      if (!entry) return;
+      const { width, height } = entry.contentRect;
+      if (width <= 0 || height <= 0) return;
+      if (Math.abs(width - lastW) < 0.5 && Math.abs(height - lastH) < 0.5) return;
+
+      if (resizeRaf !== null) {
+        cancelAnimationFrame(resizeRaf);
       }
+      resizeRaf = requestAnimationFrame(() => {
+        resizeRaf = null;
+        lastW = width;
+        lastH = height;
+        manager?.resize(width, height);
+      });
     });
     resizeObserver.observe(canvas.parentElement || canvas);
 
@@ -329,6 +344,9 @@ export const EditorView: React.FC<EditorViewProps> = ({
       window.removeEventListener('audioflow:modal-active', onModalActive);
       if (animationFrameIdRef.current) {
         cancelAnimationFrame(animationFrameIdRef.current);
+      }
+      if (resizeRaf !== null) {
+        cancelAnimationFrame(resizeRaf);
       }
       resizeObserver.disconnect();
       if (manager) {

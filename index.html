@@ -40,6 +40,20 @@
               });
             } catch (e) {}
           }
+
+          // Suppress benign ResizeObserver loop limit/notification warnings triggered by canvas/viewport layout recalculations
+          window.addEventListener('error', function(event) {
+            if (
+              event &&
+              event.message &&
+              (event.message.indexOf('ResizeObserver loop completed with undelivered notifications') !== -1 ||
+               event.message.indexOf('ResizeObserver loop limit exceeded') !== -1)
+            ) {
+              event.stopImmediatePropagation();
+              event.preventDefault();
+              return true;
+            }
+          }, true);
         } catch (e) {}
       })();
     </script>

@@ -43,6 +43,20 @@
         // Window.prototype might be sealed in some environments
       }
     }
+
+    // Suppress benign ResizeObserver loop limit/notification warnings
+    window.addEventListener('error', (event) => {
+      if (
+        event &&
+        event.message &&
+        (event.message.includes('ResizeObserver loop completed with undelivered notifications') ||
+         event.message.includes('ResizeObserver loop limit exceeded'))
+      ) {
+        event.stopImmediatePropagation();
+        event.preventDefault();
+        return true;
+      }
+    }, true);
   } catch {
     // Non-blocking fallback
   }

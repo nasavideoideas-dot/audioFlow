@@ -410,19 +410,35 @@ export const ProgrammaticPreviewViewport: React.FC<ProgrammaticPreviewViewportPr
 
     animationFrameId = requestAnimationFrame(renderLoop);
 
-    // Resize Observer to adapt aspect ratio and viewport buffer size
+    // Resize Observer to adapt aspect ratio and viewport buffer size with rAF debouncing
+    let resizeRaf: number | null = null;
+    let lastW = 0;
+    let lastH = 0;
+
     const resizeObserver = new ResizeObserver((entries) => {
-      if (!entries[0] || !renderer || !camera) return;
+      if (!entries[0]) return;
       const { width, height } = entries[0].contentRect;
-      if (width === 0 || height === 0) return;
-      camera.aspect = width / height;
-      camera.updateProjectionMatrix();
-      renderer.setSize(width, height, false);
+      if (width <= 0 || height <= 0) return;
+      if (Math.abs(width - lastW) < 0.5 && Math.abs(height - lastH) < 0.5) return;
+
+      if (resizeRaf !== null) {
+        cancelAnimationFrame(resizeRaf);
+      }
+      resizeRaf = requestAnimationFrame(() => {
+        resizeRaf = null;
+        lastW = width;
+        lastH = height;
+        if (!renderer || !camera) return;
+        camera.aspect = width / height;
+        camera.updateProjectionMatrix();
+        renderer.setSize(width, height, false);
+      });
     });
     resizeObserver.observe(container);
 
     return () => {
       isDisposed = true;
+      if (resizeRaf !== null) cancelAnimationFrame(resizeRaf);
       if (animationFrameId) cancelAnimationFrame(animationFrameId);
       resizeObserver.disconnect();
 
