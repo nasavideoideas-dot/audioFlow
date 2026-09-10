@@ -66,11 +66,28 @@ export class ProgrammaticCustomScene implements IVisualScene {
     this.group.scale.set(1.0, 1.0, 1.0);
 
     // Audio values modulated by motion intensity & mapping targets
-    const effectiveBass = (ctx.bass ?? ctx.features?.bassValue ?? 0) * motionIntensity * (ctx.targets?.deformation ?? 1.0);
-    const effectiveMid = (ctx.mid ?? ctx.features?.midValue ?? 0) * motionIntensity * (ctx.targets?.rotation ?? 1.0);
-    const effectiveTreble = (ctx.treble ?? ctx.features?.trebleValue ?? 0) * motionIntensity * (1.0 + (ctx.targets?.glowIntensity ?? 0) * 0.3);
-    const effectiveBeatPulse = (ctx.beatPulse ?? ctx.features?.beatPulse ?? 0) * motionIntensity * (ctx.targets?.scalePulse ?? 1.0);
-    const effectiveEnergy = (ctx.energy ?? ctx.features?.energyValue ?? 0) * motionIntensity;
+    const rawBass = Number.isFinite(ctx.bass ?? ctx.features?.bassValue) ? (ctx.bass ?? ctx.features?.bassValue ?? 0) : 0;
+    const rawMid = Number.isFinite(ctx.mid ?? ctx.features?.midValue) ? (ctx.mid ?? ctx.features?.midValue ?? 0) : 0;
+    const rawTreble = Number.isFinite(ctx.treble ?? ctx.features?.trebleValue) ? (ctx.treble ?? ctx.features?.trebleValue ?? 0) : 0;
+    const rawBeatPulse = Number.isFinite(ctx.beatPulse ?? ctx.features?.beatPulse) ? (ctx.beatPulse ?? ctx.features?.beatPulse ?? 0) : 0;
+    const rawEnergy = Number.isFinite(ctx.energy ?? ctx.features?.energyValue) ? (ctx.energy ?? ctx.features?.energyValue ?? 0) : 0;
+
+    const deform = ctx.targets?.deformation ?? 1.0;
+    const rot = ctx.targets?.rotation ?? 1.0;
+    const glow = ctx.targets?.glowIntensity ?? 0;
+    const scalePulse = ctx.targets?.scalePulse ?? 1.0;
+
+    let effectiveBass = rawBass * motionIntensity * (Number.isFinite(deform) ? deform : 1.0);
+    let effectiveMid = rawMid * motionIntensity * (Number.isFinite(rot) ? rot : 1.0);
+    let effectiveTreble = rawTreble * motionIntensity * (1.0 + (Number.isFinite(glow) ? glow : 0) * 0.3);
+    let effectiveBeatPulse = rawBeatPulse * motionIntensity * (Number.isFinite(scalePulse) ? scalePulse : 1.0);
+    let effectiveEnergy = rawEnergy * motionIntensity;
+
+    effectiveBass = Number.isFinite(effectiveBass) ? effectiveBass : 0;
+    effectiveMid = Number.isFinite(effectiveMid) ? effectiveMid : 0;
+    effectiveTreble = Number.isFinite(effectiveTreble) ? effectiveTreble : 0;
+    effectiveBeatPulse = Number.isFinite(effectiveBeatPulse) ? effectiveBeatPulse : 0;
+    effectiveEnergy = Number.isFinite(effectiveEnergy) ? effectiveEnergy : 0;
 
     // Frequency spectrum buffer scaled by motion intensity
     let scaledFreq = ctx.frequencyData;
@@ -79,15 +96,16 @@ export class ProgrammaticCustomScene implements IVisualScene {
         this.scaledFreqBuffer = new Float32Array(scaledFreq.length);
       }
       for (let i = 0; i < scaledFreq.length; i++) {
-        this.scaledFreqBuffer[i] = scaledFreq[i] * motionIntensity;
+        const val = scaledFreq[i] * motionIntensity;
+        this.scaledFreqBuffer[i] = Number.isFinite(val) ? val : 0;
       }
       scaledFreq = this.scaledFreqBuffer;
     }
 
     const scriptCtx: SceneRenderContext = {
       ...ctx,
-      delta: effectiveDelta,
-      elapsedTime: this.customTime,
+      delta: Number.isFinite(effectiveDelta) ? effectiveDelta : 0.016,
+      elapsedTime: Number.isFinite(this.customTime) ? this.customTime : 0,
       bass: effectiveBass,
       mid: effectiveMid,
       treble: effectiveTreble,
@@ -115,6 +133,27 @@ export class ProgrammaticCustomScene implements IVisualScene {
           this.createFallbackVisual();
         }
       }
+
+      // Sanitize all geometry positions in group to prevent NaN computeBoundingSphere errors
+      this.group.traverse((obj: any) => {
+        const geom = obj.geometry;
+        if (geom?.attributes?.position) {
+          const posAttr = geom.attributes.position;
+          const arr = posAttr.array;
+          if (arr && arr.length > 0) {
+            let hasNaN = false;
+            for (let i = 0; i < arr.length; i++) {
+              if (!Number.isFinite(arr[i])) {
+                arr[i] = 0;
+                hasNaN = true;
+              }
+            }
+            if (hasNaN) {
+              posAttr.needsUpdate = true;
+            }
+          }
+        }
+      });
     } else if (this.fallbackMesh) {
       // Gentle audio-reactive fallback animation
       this.fallbackMesh.rotation.x += effectiveDelta * (0.8 + effectiveBass * 1.5);

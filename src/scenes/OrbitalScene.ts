@@ -214,20 +214,31 @@ export class OrbitalScene implements IVisualScene {
   public update(ctx: SceneRenderContext) {
     if (!this.coreMesh || !this.particlePoints || !this.particleGeometry) return;
 
-    this.time += ctx.delta;
+    this.time += Number.isFinite(ctx.delta) ? ctx.delta : 0.016;
+
+    const deform = ctx.targets?.deformation ?? 1.0;
+    const rot = ctx.targets?.rotation ?? 1.0;
+    const pSpeed = ctx.targets?.particleSpeed ?? 1.0;
+    const glow = ctx.targets?.glowIntensity ?? 0.5;
+    const scalePulse = ctx.targets?.scalePulse ?? 1.0;
 
     // Audio reactivity
-    const bass = ctx.bass ?? ctx.features.bassValue;
-    const mid = ctx.mid ?? ctx.features.midValue;
-    const treble = ctx.treble ?? ctx.features.trebleValue;
-    const beat = ctx.beatPulse ?? ctx.features.beatPulse;
+    const rawBass = ctx.bass ?? ctx.features?.bassValue ?? 0;
+    const rawMid = ctx.mid ?? ctx.features?.midValue ?? 0;
+    const rawTreble = ctx.treble ?? ctx.features?.trebleValue ?? 0;
+    const rawBeat = ctx.beatPulse ?? ctx.features?.beatPulse ?? 0;
+
+    const bass = Number.isFinite(rawBass) ? rawBass : 0;
+    const mid = Number.isFinite(rawMid) ? rawMid : 0;
+    const treble = Number.isFinite(rawTreble) ? rawTreble : 0;
+    const beat = Number.isFinite(rawBeat) ? rawBeat : 0;
 
     // Core pulsing (controlled uniform scale maintaining spherical symmetry without distortion)
-    const coreScale = 1.0 + Math.min(0.35, beat * 0.18 * ctx.targets.scalePulse + bass * 0.12 * ctx.targets.deformation);
+    const coreScale = 1.0 + Math.min(0.35, beat * 0.18 * (Number.isFinite(scalePulse) ? scalePulse : 1.0) + bass * 0.12 * (Number.isFinite(deform) ? deform : 1.0));
     this.coreMesh.scale.set(coreScale, coreScale, coreScale);
     if (this.coreWire) {
       this.coreWire.scale.set(coreScale, coreScale, coreScale);
-      this.coreWire.rotation.y += ctx.delta * 0.45 * (1 + mid * ctx.targets.rotation);
+      this.coreWire.rotation.y += ctx.delta * 0.45 * (1 + mid * (Number.isFinite(rot) ? rot : 1.0));
       this.coreWire.rotation.x += ctx.delta * 0.25;
     }
 
@@ -244,7 +255,7 @@ export class OrbitalScene implements IVisualScene {
       if (isLit) {
         this.coreMaterial.emissive.set(ctx.config.accentColor);
         this.coreMaterial.emissiveIntensity =
-          0.15 + beat * 0.45 * ctx.targets.scalePulse + ctx.effects.glow * ctx.targets.glowIntensity * 0.25;
+          0.15 + beat * 0.45 * (Number.isFinite(scalePulse) ? scalePulse : 1.0) + (ctx.effects?.glow ?? 0.5) * (Number.isFinite(glow) ? glow : 0.5) * 0.25;
       } else {
         this.coreMaterial.emissive.set(ctx.config.accentColor);
         this.coreMaterial.emissiveIntensity = 0.08;
@@ -280,14 +291,14 @@ export class OrbitalScene implements IVisualScene {
 
       // Responsive size pulse with audio beats
       const baseSize = 0.22;
-      this.particleMaterial.size = baseSize * (1.0 + beat * 0.35 + ctx.effects.glow * 0.2);
+      this.particleMaterial.size = baseSize * (1.0 + beat * 0.35 + (ctx.effects?.glow ?? 0.5) * 0.2);
     }
 
     // Update particles in real-time
     const positions = this.particleGeometry.attributes.position.array as Float32Array;
-    const speedMult = (ctx.motion.speed * 0.95 + (ctx.targets.particleSpeed * 0.85 + mid * 0.6));
-    const radiusExpand = 1.0 + bass * 0.4 * ctx.targets.deformation + beat * 0.3 * ctx.targets.scalePulse;
-    const turbulence = treble * 0.65 * ctx.motion.intensity;
+    const speedMult = ((ctx.motion?.speed ?? 1.0) * 0.95 + ((Number.isFinite(pSpeed) ? pSpeed : 1.0) * 0.85 + mid * 0.6));
+    const radiusExpand = 1.0 + bass * 0.4 * (Number.isFinite(deform) ? deform : 1.0) + beat * 0.3 * (Number.isFinite(scalePulse) ? scalePulse : 1.0);
+    const turbulence = treble * 0.65 * (ctx.motion?.intensity ?? 1.0);
 
     for (let i = 0; i < this.totalParticles; i++) {
       this.pAngles[i] += this.pSpeeds[i] * speedMult * ctx.delta;

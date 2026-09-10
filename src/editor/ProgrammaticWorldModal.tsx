@@ -105,6 +105,29 @@ export const ProgrammaticWorldModal: React.FC<ProgrammaticWorldModalProps> = ({
   const [activeTab, setActiveTab] = useState<'studio' | 'meta' | 'reference'>('meta');
   const [copyFeedback, setCopyFeedback] = useState(false);
 
+  // Debounced code for preview viewport to prevent recompilation hitch on every keystroke
+  const [debouncedCode, setDebouncedCode] = useState(code);
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setDebouncedCode(code);
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [code]);
+
+  // Inform background SceneManager to suspend rendering while modal is open, freeing 100% GPU
+  useEffect(() => {
+    if (isOpen) {
+      window.dispatchEvent(
+        new CustomEvent('audioflow:modal-active', { detail: { open: true } })
+      );
+    }
+    return () => {
+      window.dispatchEvent(
+        new CustomEvent('audioflow:modal-active', { detail: { open: false } })
+      );
+    };
+  }, [isOpen]);
+
   // Initialize form state when opened or editingWorld changes
   useEffect(() => {
     if (!isOpen) {
@@ -304,7 +327,7 @@ export const ProgrammaticWorldModal: React.FC<ProgrammaticWorldModalProps> = ({
   const lineCount = code.split('\n').length;
 
   const modalContent = (
-    <div className="fixed inset-0 z-[100] flex items-center justify-center p-3 sm:p-4 bg-black/85 backdrop-blur-md animate-in fade-in duration-200">
+    <div className="fixed inset-0 z-[100] flex items-center justify-center p-3 sm:p-4 bg-black/90 animate-in fade-in duration-200">
       <div
         className="w-full max-w-7xl h-[94vh] bg-[#0c0f17] border border-[#232938] rounded-2xl shadow-2xl flex flex-col overflow-hidden text-neutral-200"
         onClick={(e) => e.stopPropagation()}
@@ -443,11 +466,22 @@ export const ProgrammaticWorldModal: React.FC<ProgrammaticWorldModalProps> = ({
 
         {/* Modal Main Body */}
         <div className="flex-1 overflow-hidden flex flex-col p-4 bg-[#0a0c12]">
-          {/* TAB 1: SPLIT STUDIO (Editor + Live 3D Viewport) */}
-          {activeTab === 'studio' && (
-            <div className="flex-1 grid grid-cols-1 lg:grid-cols-12 gap-4 h-full overflow-hidden">
-              {/* Left Column: Code Editor (7 cols) */}
-              <div className="lg:col-span-7 flex flex-col h-full bg-[#080a10] border border-[#1b212f] rounded-xl overflow-hidden shadow-inner">
+          {/* STUDIO / META CONTAINER (Persistent across tabs so WebGL canvas is never destroyed!) */}
+          <div
+            className="flex-1 grid grid-cols-1 lg:grid-cols-12 gap-4 h-full overflow-hidden"
+            style={{ display: activeTab === 'reference' ? 'none' : 'grid' }}
+          >
+            {/* Left Column (7 cols in studio, 6 cols in meta) */}
+            <div
+              className={`${
+                activeTab === 'studio' ? 'lg:col-span-7' : 'lg:col-span-6'
+              } flex flex-col h-full overflow-hidden`}
+            >
+              {/* Tab 1 Content: Code Editor */}
+              <div
+                className="flex-1 flex flex-col h-full bg-[#080a10] border border-[#1b212f] rounded-xl overflow-hidden shadow-inner"
+                style={{ display: activeTab === 'studio' ? 'flex' : 'none' }}
+              >
                 {/* Editor Header Toolbar */}
                 <div className="px-3.5 py-2 bg-[#0e121a] border-b border-[#1c2230] flex items-center justify-between text-xs text-neutral-400 select-none">
                   <div className="flex items-center gap-2">
@@ -560,41 +594,11 @@ export const ProgrammaticWorldModal: React.FC<ProgrammaticWorldModalProps> = ({
                 </div>
               </div>
 
-              {/* Right Column: Real-Time Interactive 3D Viewport (5 cols) */}
-              <div className="lg:col-span-5 flex flex-col h-full bg-[#080a10] border border-[#1b212f] rounded-xl overflow-hidden p-2 gap-2">
-                <div className="flex items-center justify-between px-2 pt-1">
-                  <div className="flex items-center gap-1.5 text-xs font-semibold text-neutral-300">
-                    <Activity size={14} className="text-sky-400" />
-                    <span>Live 3D Viewport & Audio Simulation</span>
-                  </div>
-                  <span className="text-[10px] text-neutral-500 font-mono">Real-time Three.js</span>
-                </div>
-
-                {/* Viewport Canvas */}
-                <div className="flex-1 min-h-[300px] rounded-lg overflow-hidden relative">
-                  <ProgrammaticPreviewViewport
-                    code={code}
-                    cameraFov={cameraFov}
-                    cameraDistance={cameraDistance}
-                    className="w-full h-full"
-                    showAudioControls={true}
-                    interactiveCamera={true}
-                    audioSensitivities={audioSensitivities}
-                    motionConfig={motionConfig}
-                    onCameraChange={(fov, dist) => {
-                      setCameraDistance(dist);
-                    }}
-                  />
-                </div>
-              </div>
-            </div>
-          )}
-
-          {/* TAB 2: WORLD IDENTITY & CAMERA (The screen from the user's uploaded image!) */}
-          {activeTab === 'meta' && (
-            <div className="flex-1 grid grid-cols-1 lg:grid-cols-12 gap-5 h-full overflow-y-auto pr-1">
-              {/* Left Column: Metadata & Audio Signature (6 cols) */}
-              <div className="lg:col-span-6 space-y-4">
+              {/* Tab 2 Content: Metadata & Audio Signature */}
+              <div
+                className="flex-1 overflow-y-auto pr-1 space-y-4"
+                style={{ display: activeTab === 'meta' ? 'block' : 'none' }}
+              >
                 {/* 3D Visual World Metadata Card */}
                 <div className="bg-[#10141f] p-4 rounded-xl border border-[#202738] shadow-sm space-y-3.5">
                   <div className="flex items-center justify-between border-b border-white/5 pb-2.5">
@@ -739,12 +743,32 @@ export const ProgrammaticWorldModal: React.FC<ProgrammaticWorldModalProps> = ({
                   </div>
                 </div>
               </div>
+            </div>
 
-              {/* Right Column: Live Camera Framing & Viewport Studio (6 cols) */}
-              <div className="lg:col-span-6 flex flex-col space-y-4">
-                {/* Camera Setup & Controls Card */}
-                <div className="bg-[#10141f] p-4 rounded-xl border border-[#202738] shadow-sm space-y-4 flex-1 flex flex-col">
-                  <div className="flex items-center justify-between border-b border-white/5 pb-2.5">
+            {/* Right Column: PERSISTENT Viewport & Camera Studio (Never unmounts across tabs!) */}
+            <div
+              className={`${
+                activeTab === 'studio'
+                  ? 'lg:col-span-5 bg-[#080a10] border border-[#1b212f] rounded-xl p-2 gap-2 flex flex-col h-full overflow-hidden'
+                  : 'lg:col-span-6 bg-[#10141f] p-4 rounded-xl border border-[#202738] shadow-sm flex flex-col h-full overflow-y-auto space-y-4'
+              }`}
+            >
+              {/* Header depending on activeTab */}
+              <div
+                className={`flex items-center justify-between shrink-0 ${
+                  activeTab === 'studio' ? 'px-2 pt-1' : 'border-b border-white/5 pb-2.5'
+                }`}
+              >
+                {activeTab === 'studio' ? (
+                  <>
+                    <div className="flex items-center gap-1.5 text-xs font-semibold text-neutral-300">
+                      <Activity size={14} className="text-sky-400" />
+                      <span>Live 3D Viewport & Audio Simulation</span>
+                    </div>
+                    <span className="text-[10px] text-neutral-500 font-mono">Real-time Three.js</span>
+                  </>
+                ) : (
+                  <>
                     <div className="flex items-center gap-2">
                       <Camera size={15} className="text-indigo-400" />
                       <h3 className="text-xs font-semibold text-neutral-200 uppercase tracking-wider">
@@ -754,25 +778,34 @@ export const ProgrammaticWorldModal: React.FC<ProgrammaticWorldModalProps> = ({
                     <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-indigo-950/60 text-indigo-300 border border-indigo-500/20">
                       Perspective Optics
                     </span>
-                  </div>
+                  </>
+                )}
+              </div>
 
-                  {/* Live Viewport Preview with Live Camera */}
-                  <div className="w-full h-56 sm:h-64 rounded-xl overflow-hidden relative border border-[#1e2537]">
-                    <ProgrammaticPreviewViewport
-                      code={code}
-                      cameraFov={cameraFov}
-                      cameraDistance={cameraDistance}
-                      className="w-full h-full"
-                      showAudioControls={true}
-                      interactiveCamera={true}
-                      audioSensitivities={audioSensitivities}
-                      motionConfig={motionConfig}
-                      onCameraChange={(fov, dist) => {
-                        setCameraDistance(dist);
-                      }}
-                    />
-                  </div>
+              {/* Viewport Canvas: Persistent Three.js WebGLRenderer */}
+              <div
+                className={`rounded-xl overflow-hidden relative border border-[#1e2537] ${
+                  activeTab === 'studio' ? 'flex-1 min-h-[300px]' : 'w-full h-56 sm:h-64 shrink-0'
+                }`}
+              >
+                <ProgrammaticPreviewViewport
+                  code={debouncedCode}
+                  cameraFov={cameraFov}
+                  cameraDistance={cameraDistance}
+                  className="w-full h-full"
+                  showAudioControls={true}
+                  interactiveCamera={true}
+                  audioSensitivities={audioSensitivities}
+                  motionConfig={motionConfig}
+                  onCameraChange={(fov, dist) => {
+                    setCameraDistance(dist);
+                  }}
+                />
+              </div>
 
+              {/* In Tab 2: Camera Sliders & Framing Presets */}
+              {activeTab === 'meta' && (
+                <div className="space-y-4 pt-1">
                   {/* Camera Sliders */}
                   <div className="space-y-3 bg-[#131824] p-3.5 rounded-xl border border-white/5">
                     {/* FOV Slider */}
@@ -865,13 +898,15 @@ export const ProgrammaticWorldModal: React.FC<ProgrammaticWorldModalProps> = ({
                     </div>
                   </div>
                 </div>
-              </div>
+              )}
             </div>
-          )}
+          </div>
 
           {/* TAB 3: API REFERENCE & AUDIO SIGNALS */}
-          {activeTab === 'reference' && (
-            <div className="flex-1 overflow-y-auto space-y-4 p-1">
+          <div
+            className="flex-1 overflow-y-auto space-y-4 p-1"
+            style={{ display: activeTab === 'reference' ? 'block' : 'none' }}
+          >
               {/* Lifecycle Architecture Card */}
               <div className="bg-[#10141e] p-4 rounded-xl border border-[#1e2535] space-y-3">
                 <div className="flex items-center justify-between border-b border-white/5 pb-2">
@@ -991,8 +1026,7 @@ export const ProgrammaticWorldModal: React.FC<ProgrammaticWorldModalProps> = ({
                 </div>
               </div>
             </div>
-          )}
-        </div>
+          </div>
 
         {/* Studio Footer Actions */}
         <div className="px-5 py-3 border-t border-[#1e2433] bg-[#0e121a] flex items-center justify-between shrink-0">

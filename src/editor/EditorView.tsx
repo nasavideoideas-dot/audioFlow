@@ -252,8 +252,15 @@ export const EditorView: React.FC<EditorViewProps> = ({
       }
     };
 
+    const isModalActiveRef = { current: false };
+    const onModalActive = (e: Event) => {
+      const customEvent = e as CustomEvent<{ open: boolean }>;
+      isModalActiveRef.current = !!customEvent.detail?.open;
+    };
+
     window.addEventListener('audioflow:webgl-context-lost', onContextLost);
     window.addEventListener('audioflow:webgl-context-restored', onContextRestored);
+    window.addEventListener('audioflow:modal-active', onModalActive);
 
     // Resize observer
     const resizeObserver = new ResizeObserver((entries) => {
@@ -297,8 +304,9 @@ export const EditorView: React.FC<EditorViewProps> = ({
       // Evaluate dynamic audio mappings
       const targets = mappingEngineRef.current.evaluate(features);
 
-      // Render Three.js frame
-      if (sceneManagerRef.current && !sceneManagerRef.current.isContextLost) {
+      // Render Three.js frame only when scene is visible and not occluded by modal
+      const isPaused = isModalActiveRef.current || isExportModalOpen || (typeof document !== 'undefined' && document.hidden);
+      if (!isPaused && sceneManagerRef.current && !sceneManagerRef.current.isContextLost) {
         sceneManagerRef.current.render(
           features,
           targets,
@@ -318,6 +326,7 @@ export const EditorView: React.FC<EditorViewProps> = ({
     return () => {
       window.removeEventListener('audioflow:webgl-context-lost', onContextLost);
       window.removeEventListener('audioflow:webgl-context-restored', onContextRestored);
+      window.removeEventListener('audioflow:modal-active', onModalActive);
       if (animationFrameIdRef.current) {
         cancelAnimationFrame(animationFrameIdRef.current);
       }

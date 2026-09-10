@@ -6,10 +6,6 @@ import {
   RotateCcw,
   Zap,
   Eye,
-  Sliders,
-  Maximize2,
-  Minimize2,
-  Volume2,
   Activity,
   AlertCircle,
 } from 'lucide-react';
@@ -51,21 +47,24 @@ export const ProgrammaticPreviewViewport: React.FC<ProgrammaticPreviewViewportPr
   const motionConfigRef = useRef(motionConfig);
   motionConfigRef.current = motionConfig;
 
-  const simulatedTimeRef = useRef(0);
-
   const [isPlayingAudio, setIsPlayingAudio] = useState(true);
+  const isPlayingAudioRef = useRef(true);
+  isPlayingAudioRef.current = isPlayingAudio;
+
   const [testPulseActive, setTestPulseActive] = useState(false);
   const [wireframeMode, setWireframeMode] = useState(wireframeOverride);
-  const [runtimeError, setRuntimeError] = useState<string | null>(null);
-  const [fps, setFps] = useState(60);
+  const wireframeModeRef = useRef(wireframeOverride);
+  wireframeModeRef.current = wireframeMode;
 
-  // Audio signals state for the visualizer meter
-  const [liveSignals, setLiveSignals] = useState({
-    bass: 0,
-    mid: 0,
-    treble: 0,
-    beat: 0,
-  });
+  const [runtimeError, setRuntimeError] = useState<string | null>(null);
+
+  // DOM element refs for direct 60 FPS updates (bypassing React re-renders)
+  const fpsBadgeRef = useRef<HTMLSpanElement>(null);
+  const telemetryBadgeRef = useRef<HTMLSpanElement>(null);
+  const bassMeterRef = useRef<HTMLDivElement>(null);
+  const midMeterRef = useRef<HTMLDivElement>(null);
+  const trebleMeterRef = useRef<HTMLDivElement>(null);
+  const beatDotRef = useRef<HTMLDivElement>(null);
 
   // Camera spherical coordinates for mouse orbit
   const sphericalRef = useRef<{ theta: number; phi: number; radius: number }>({
@@ -75,23 +74,34 @@ export const ProgrammaticPreviewViewport: React.FC<ProgrammaticPreviewViewportPr
   });
 
   const cameraRef = useRef<THREE.PerspectiveCamera | null>(null);
+  const rendererRef = useRef<THREE.WebGLRenderer | null>(null);
+  const sceneRef = useRef<THREE.Scene | null>(null);
+  const worldGroupRef = useRef<THREE.Group | null>(null);
+  const scriptInstanceRef = useRef<ProgrammaticWorldScriptInstance | null>(null);
 
-  // Keep radius in sync with cameraDistance prop
+  // Sync radius with cameraDistance prop
   useEffect(() => {
     sphericalRef.current.radius = cameraDistance;
-  }, [cameraDistance]);
+    if (telemetryBadgeRef.current) {
+      telemetryBadgeRef.current.textContent = `FOV ${cameraFov}° • ${cameraDistance.toFixed(1)}m`;
+    }
+  }, [cameraDistance, cameraFov]);
 
-  // Keep camera FOV in sync dynamically without rebuilding WebGL context
+  // Sync camera FOV dynamically without rebuilding WebGL context
   useEffect(() => {
     if (cameraRef.current) {
       cameraRef.current.fov = cameraFov;
       cameraRef.current.updateProjectionMatrix();
+    }
+    if (telemetryBadgeRef.current) {
+      telemetryBadgeRef.current.textContent = `FOV ${cameraFov}° • ${sphericalRef.current.radius.toFixed(1)}m`;
     }
   }, [cameraFov]);
 
   const isDraggingRef = useRef(false);
   const previousMousePosRef = useRef({ x: 0, y: 0 });
   const pulseTriggerRef = useRef(0);
+  const wheelThrottleTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   // Trigger audio test kick
   const handleTriggerKick = useCallback(() => {
@@ -100,7 +110,28 @@ export const ProgrammaticPreviewViewport: React.FC<ProgrammaticPreviewViewportPr
     setTimeout(() => setTestPulseActive(false), 200);
   }, []);
 
-  // Main Three.js render loop & lifecycle
+  // Toggle wireframe mode directly on materials without rebuilding WebGL context
+  const handleToggleWireframe = useCallback(() => {
+    setWireframeMode((prev) => {
+      const next = !prev;
+      wireframeModeRef.current = next;
+      if (worldGroupRef.current) {
+        worldGroupRef.current.traverse((child) => {
+          if ((child as THREE.Mesh).isMesh) {
+            const mesh = child as THREE.Mesh;
+            if (Array.isArray(mesh.material)) {
+              mesh.material.forEach((m) => ((m as any).wireframe = next));
+            } else if (mesh.material) {
+              (mesh.material as any).wireframe = next;
+            }
+          }
+        });
+      }
+      return next;
+    });
+  }, []);
+
+  // 1. One-time WebGL Renderer, Scene, Lighting & Animation Loop Setup
   useEffect(() => {
     const canvas = canvasRef.current;
     const container = containerRef.current;
@@ -110,33 +141,30 @@ export const ProgrammaticPreviewViewport: React.FC<ProgrammaticPreviewViewportPr
     let scene: THREE.Scene | null = null;
     let camera: THREE.PerspectiveCamera | null = null;
     let worldGroup: THREE.Group | null = null;
-    let scriptInstance: ProgrammaticWorldScriptInstance | null = null;
     let animationFrameId: number | null = null;
     let isDisposed = false;
 
     try {
-      // 1. Initialize Three.js Renderer
       renderer = new THREE.WebGLRenderer({
         canvas,
         antialias: true,
         alpha: true,
         powerPreference: 'high-performance',
       });
-      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+      // Cap pixel ratio to 1.5 to prevent GPU fill-rate exhaustion
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
       const width = container.clientWidth || 400;
       const height = container.clientHeight || 300;
       renderer.setSize(width, height, false);
       renderer.toneMapping = THREE.ACESFilmicToneMapping;
       renderer.toneMappingExposure = 1.2;
 
-      // 2. Setup Scene & Atmospheric Lights
       scene = new THREE.Scene();
       scene.fog = new THREE.FogExp2(0x06080d, 0.025);
 
       camera = new THREE.PerspectiveCamera(cameraFov, width / height, 0.1, 100);
       cameraRef.current = camera;
 
-      // Dedicated World Group
       worldGroup = new THREE.Group();
       scene.add(worldGroup);
 
@@ -157,182 +185,220 @@ export const ProgrammaticPreviewViewport: React.FC<ProgrammaticPreviewViewportPr
       grid.position.y = -2.8;
       scene.add(grid);
 
-      // 3. Compile & Instantiate Script
-      const factory = new Function('THREE', code);
-      scriptInstance = factory(THREE);
-
-      if (!scriptInstance || typeof scriptInstance.init !== 'function') {
-        throw new Error('Script must return an object with init(group, renderer, scene, THREE)');
-      }
-
-      scriptInstance.init(worldGroup, renderer, scene, THREE);
-      setRuntimeError(null);
-    } catch (err: any) {
-      setRuntimeError(err?.message || 'Failed to initialize script');
+      rendererRef.current = renderer;
+      sceneRef.current = scene;
+      worldGroupRef.current = worldGroup;
+    } catch (e: any) {
+      setRuntimeError('Could not initialize WebGL renderer: ' + (e?.message || ''));
       return;
     }
 
-    // Frequency buffer mock (64 bins)
+    // Audio frequency & waveform buffers
     const freqData = new Float32Array(64);
     const waveformData = new Float32Array(128);
 
     let lastTime = performance.now();
     let frameCount = 0;
     let fpsTimer = performance.now();
+    let meterTimer = performance.now();
+    let simulatedElapsed = 0;
 
-    // 4. Animation Render Loop
+    // High performance render loop
     const renderLoop = (now: number) => {
       if (isDisposed || !renderer || !scene || !camera || !worldGroup) return;
 
+      // Skip frame if container is hidden (e.g. inactive tab) or document is hidden
+      const width = container.clientWidth;
+      const height = container.clientHeight;
+      if (width === 0 || height === 0 || (typeof document !== 'undefined' && document.hidden)) {
+        animationFrameId = requestAnimationFrame(renderLoop);
+        return;
+      }
+
       const delta = Math.min((now - lastTime) / 1000, 0.1);
       lastTime = now;
+      simulatedElapsed += delta;
 
+      // FPS tracking (updates DOM directly every 1000ms, no React re-render)
       frameCount++;
       if (now - fpsTimer >= 1000) {
-        setFps(frameCount);
+        if (fpsBadgeRef.current) {
+          fpsBadgeRef.current.textContent = `${frameCount} FPS`;
+        }
         frameCount = 0;
         fpsTimer = now;
       }
 
-      // Fetch live user sensitivity & motion configs
-      const curSens = audioSensitivitiesRef.current;
-      const curMotion = motionConfigRef.current;
-
-      const speed = curMotion?.speed ?? 1.0;
-      const intensity = curMotion?.intensity ?? 1.0;
-      const depth = curMotion?.depth ?? 1.0;
-      const distortion = curMotion?.distortion ?? 1.0;
-      const cameraMovement = curMotion?.cameraMovement ?? 1.0;
-
-      const bassSens = curSens?.bassSensitivity ?? 1.0;
-      const midSens = curSens?.midSensitivity ?? 1.0;
-      const trebleSens = curSens?.trebleSensitivity ?? 1.0;
-      const beatSens = curSens?.beatSensitivity ?? 1.0;
-
-      const effectiveDelta = delta * speed;
-      simulatedTimeRef.current += effectiveDelta;
-      const t = simulatedTimeRef.current;
-
-      // Compute simulated audio signals
-      const bpm = 124;
-      const beatInterval = 60 / bpm;
-      const beatPhase = (t % beatInterval) / beatInterval;
-      const naturalPulse = Math.pow(Math.max(0, 1 - beatPhase * 3.2), 2);
-
-      // Manual kick spike
-      const pulseDecay = Math.max(0, pulseTriggerRef.current - delta * 4);
-      pulseTriggerRef.current = pulseDecay;
-
-      const basePulse = isPlayingAudio ? Math.max(naturalPulse, pulseDecay) : pulseDecay;
-      const activePulse = basePulse * beatSens * intensity;
-
-      const rawBass = isPlayingAudio ? 0.35 + 0.65 * basePulse : pulseDecay;
-      const rawMid = isPlayingAudio ? 0.4 + 0.35 * Math.sin(t * 2.8) : 0.05;
-      const rawTreble = isPlayingAudio ? 0.3 + 0.4 * Math.cos(t * 5.2) * (0.6 + 0.4 * basePulse) : 0.05;
-
-      const baseBass = rawBass * bassSens * intensity;
-      const baseMid = rawMid * midSens * intensity;
-      const baseTreble = rawTreble * trebleSens * intensity;
-
-      // Update frequency mock buffer
-      for (let i = 0; i < 64; i++) {
-        const falloff = 1.0 - i / 64;
-        freqData[i] = (i < 8 ? baseBass : i < 28 ? baseMid : baseTreble) * falloff * (0.8 + 0.2 * Math.sin(t * 10 + i));
-      }
-
-      // Update state for UI meter
-      if (frameCount % 6 === 0) {
-        setLiveSignals({
-          bass: Math.min(1.0, baseBass),
-          mid: Math.min(1.0, baseMid),
-          treble: Math.min(1.0, baseTreble),
-          beat: Math.min(1.0, activePulse),
-        });
-      }
-
-      // Update camera position from spherical coordinates
+      // Smooth camera position from spherical coordinates
       const sph = sphericalRef.current;
-      camera.position.x = sph.radius * Math.sin(sph.phi) * Math.sin(sph.theta);
-      camera.position.y = sph.radius * Math.cos(sph.phi);
-      camera.position.z = sph.radius * Math.sin(sph.phi) * Math.cos(sph.theta);
+      const cx = sph.radius * Math.sin(sph.phi) * Math.sin(sph.theta);
+      const cy = sph.radius * Math.cos(sph.phi);
+      const cz = sph.radius * Math.sin(sph.phi) * Math.cos(sph.theta);
+      camera.position.set(cx, cy, cz);
       camera.lookAt(0, 0, 0);
 
-      // Apply world group depth parallax, distortion, and camera movement sway
-      worldGroup.position.z = (depth - 1.0) * 1.5;
-      const camReaction = cameraMovement * intensity;
-      worldGroup.rotation.x = Math.sin(t * 0.2) * 0.1 * camReaction;
-      worldGroup.rotation.z = Math.cos(t * 0.15) * 0.07 * camReaction;
+      // Audio simulation calculation
+      const isAudioRunning = isPlayingAudioRef.current;
+      const rawSens = audioSensitivitiesRef.current as any;
+      const bassSens = Number.isFinite(rawSens?.bassSensitivity)
+        ? rawSens.bassSensitivity
+        : (Number.isFinite(rawSens?.bass) ? rawSens.bass : 1.0);
+      const midSens = Number.isFinite(rawSens?.midSensitivity)
+        ? rawSens.midSensitivity
+        : (Number.isFinite(rawSens?.mid) ? rawSens.mid : 1.0);
+      const trebleSens = Number.isFinite(rawSens?.trebleSensitivity)
+        ? rawSens.trebleSensitivity
+        : (Number.isFinite(rawSens?.treble) ? rawSens.treble : 1.0);
+      const beatSens = Number.isFinite(rawSens?.beatSensitivity)
+        ? rawSens.beatSensitivity
+        : (Number.isFinite(rawSens?.beat) ? rawSens.beat : 1.0);
+      const overallSens = Number.isFinite(rawSens?.overall) ? rawSens.overall : 1.0;
 
-      // Keep world group scale uniform and true to geometry without axis-distorting stretching
-      worldGroup.scale.set(1.0, 1.0, 1.0);
+      let baseBass = 0;
+      let baseMid = 0;
+      let baseTreble = 0;
+      let activePulse = 0;
 
-      // Construct Mock SceneRenderContext
-      const mockContext: SceneRenderContext = {
-        features: {
-          bassValue: baseBass,
-          lowMidValue: baseBass * 0.8,
-          midValue: baseMid,
-          highMidValue: (baseMid + baseTreble) * 0.5,
-          trebleValue: baseTreble,
-          energyValue: (baseBass + baseMid + baseTreble) / 3,
-          peakEnergy: Math.max(baseBass, activePulse),
-          beatPulse: activePulse,
-          onsetValue: activePulse,
-          spectrum: freqData,
-          waveform: waveformData,
-          currentTime: t,
-          duration: 180,
-          isPlaying: isPlayingAudio,
-        },
-        targets: {
-          scalePulse: 1.0,
-          rotation: 1.0,
-          particleSpeed: 1.0,
-          deformation: 1.0,
-          cameraMotion: 1.0,
-          glowIntensity: 1.0,
-        } as any,
-        delta: effectiveDelta,
-        elapsedTime: t,
-        config: { worldId: 'preview' } as any,
-        motion: {
-          speed,
-          intensity,
-          depth,
-          distortion,
-          cameraMovement,
-        } as any,
-        effects: {} as any,
-        camera,
-        frequencyData: freqData,
-        beatPulse: activePulse,
-        energy: (baseBass + baseMid + baseTreble) / 3,
-        bass: baseBass,
-        mid: baseMid,
-        treble: baseTreble,
-        waveform: waveformData,
-        currentTime: t,
-        isPlaying: isPlayingAudio,
-      };
+      if (isAudioRunning) {
+        const t = simulatedElapsed;
+        baseBass = Math.max(0, (Math.sin(t * 3.5) * 0.5 + 0.5) * 0.7 * bassSens * overallSens);
+        baseMid = Math.max(0, (Math.cos(t * 5.2) * 0.5 + 0.5) * 0.6 * midSens * overallSens);
+        baseTreble = Math.max(0, (Math.sin(t * 8.0 + 1.2) * 0.5 + 0.5) * 0.55 * trebleSens * overallSens);
 
-      // Call update hook
-      try {
-        if (scriptInstance && typeof scriptInstance.update === 'function') {
-          scriptInstance.update(mockContext, THREE);
+        // Decay simulated trigger kick
+        if (pulseTriggerRef.current > 0.01) {
+          activePulse = pulseTriggerRef.current;
+          pulseTriggerRef.current *= 0.88;
+          baseBass = Math.min(1.0, baseBass + activePulse * 0.6);
+        } else {
+          pulseTriggerRef.current = 0;
+          activePulse = Math.max(0, Math.sin(t * 3.5) > 0.85 ? 0.9 * beatSens : 0);
         }
-      } catch (err: any) {
-        setRuntimeError(`Runtime error during update: ${err?.message}`);
       }
 
-      // Wireframe toggle
-      if (wireframeMode && worldGroup) {
-        worldGroup.traverse((child) => {
-          if ((child as THREE.Mesh).isMesh) {
-            const mesh = child as THREE.Mesh;
-            if (Array.isArray(mesh.material)) {
-              mesh.material.forEach((m) => ((m as any).wireframe = true));
-            } else if (mesh.material) {
-              (mesh.material as any).wireframe = true;
+      // Safeguard all simulated values against NaN
+      baseBass = Number.isFinite(baseBass) ? Math.max(0, Math.min(2.5, baseBass)) : 0;
+      baseMid = Number.isFinite(baseMid) ? Math.max(0, Math.min(2.5, baseMid)) : 0;
+      baseTreble = Number.isFinite(baseTreble) ? Math.max(0, Math.min(2.5, baseTreble)) : 0;
+      activePulse = Number.isFinite(activePulse) ? Math.max(0, Math.min(2.5, activePulse)) : 0;
+
+      // Update UI meter bars directly (every ~60ms) without triggering React re-renders
+      if (now - meterTimer >= 60) {
+        meterTimer = now;
+        if (bassMeterRef.current) {
+          bassMeterRef.current.style.width = `${Math.min(100, baseBass * 100)}%`;
+        }
+        if (midMeterRef.current) {
+          midMeterRef.current.style.width = `${Math.min(100, baseMid * 100)}%`;
+        }
+        if (trebleMeterRef.current) {
+          trebleMeterRef.current.style.width = `${Math.min(100, baseTreble * 100)}%`;
+        }
+        if (beatDotRef.current) {
+          if (activePulse > 0.4) {
+            beatDotRef.current.className =
+              'w-2.5 h-2.5 rounded-full border bg-rose-500 border-rose-300 shadow-[0_0_8px_rgba(244,63,94,0.8)] scale-110 transition-all';
+          } else {
+            beatDotRef.current.className =
+              'w-2.5 h-2.5 rounded-full border bg-neutral-800 border-neutral-700 transition-all';
+          }
+        }
+      }
+
+      // Populate frequency array for script
+      for (let i = 0; i < 64; i++) {
+        if (i < 16) {
+          freqData[i] = baseBass * (0.8 + Math.sin(simulatedElapsed * 6 + i) * 0.2);
+        } else if (i < 40) {
+          freqData[i] = baseMid * (0.8 + Math.cos(simulatedElapsed * 9 + i) * 0.2);
+        } else {
+          freqData[i] = baseTreble * (0.8 + Math.sin(simulatedElapsed * 14 + i) * 0.2);
+        }
+      }
+
+      // Execute script update lifecycle
+      const activeScript = scriptInstanceRef.current;
+      if (activeScript && typeof activeScript.update === 'function') {
+        const safeDelta = Number.isFinite(delta) ? delta : 0.016;
+        const safeElapsed = Number.isFinite(simulatedElapsed) ? simulatedElapsed : 0;
+        const safeEnergy = (baseBass * 1.5 + baseMid + baseTreble * 0.8) / 3;
+
+        const renderCtx: SceneRenderContext = {
+          features: {
+            bassValue: baseBass,
+            lowMidValue: (baseBass + baseMid) / 2,
+            midValue: baseMid,
+            highMidValue: (baseMid + baseTreble) / 2,
+            trebleValue: baseTreble,
+            energyValue: safeEnergy,
+            peakEnergy: activePulse,
+            beatPulse: activePulse,
+            onsetValue: activePulse * 0.8,
+            spectrum: freqData,
+            waveform: waveformData,
+            currentTime: safeElapsed,
+            duration: 180,
+            isPlaying: isPlayingAudioRef.current,
+          },
+          targets: {
+            deformation: baseBass * 1.5,
+            particleSpeed: 1.0 + baseMid * 1.5,
+            glowIntensity: baseBass * 1.2,
+            cameraMotion: 0.5,
+            scalePulse: activePulse,
+            rotation: 0.5 + baseMid * 0.8,
+            depth: 0.5,
+            colorShift: baseTreble * 0.2,
+          },
+          delta: safeDelta,
+          elapsedTime: safeElapsed,
+          config: {} as any,
+          motion: motionConfigRef.current || {
+            speed: 1.0,
+            smoothing: 0.8,
+            shakeAmount: 0,
+            rotationSpeed: 0.5,
+            beatInfluence: 0.8,
+            transitionMode: 'continuous',
+          },
+          effects: {} as any,
+          camera,
+          frequencyData: freqData,
+          beatPulse: activePulse,
+          energy: safeEnergy,
+          bass: baseBass,
+          mid: baseMid,
+          treble: baseTreble,
+          waveform: waveformData,
+          currentTime: safeElapsed,
+          isPlaying: isPlayingAudioRef.current,
+        };
+
+        try {
+          activeScript.update(renderCtx, THREE);
+        } catch (err: any) {
+          console.warn('Script runtime error during update:', err);
+        }
+      }
+
+      // Sanitize all geometry positions in worldGroup before rendering to prevent NaN computeBoundingSphere errors
+      if (worldGroup) {
+        worldGroup.traverse((obj: any) => {
+          const geom = obj.geometry;
+          if (geom && geom.attributes && geom.attributes.position) {
+            const posAttr = geom.attributes.position;
+            const arr = posAttr.array;
+            if (arr && arr.length > 0) {
+              let hasNaN = false;
+              for (let i = 0; i < arr.length; i++) {
+                if (!Number.isFinite(arr[i])) {
+                  arr[i] = 0;
+                  hasNaN = true;
+                }
+              }
+              if (hasNaN) {
+                posAttr.needsUpdate = true;
+              }
             }
           }
         });
@@ -344,7 +410,7 @@ export const ProgrammaticPreviewViewport: React.FC<ProgrammaticPreviewViewportPr
 
     animationFrameId = requestAnimationFrame(renderLoop);
 
-    // 5. Resize Observer
+    // Resize Observer to adapt aspect ratio and viewport buffer size
     const resizeObserver = new ResizeObserver((entries) => {
       if (!entries[0] || !renderer || !camera) return;
       const { width, height } = entries[0].contentRect;
@@ -355,17 +421,21 @@ export const ProgrammaticPreviewViewport: React.FC<ProgrammaticPreviewViewportPr
     });
     resizeObserver.observe(container);
 
-    // Cleanup
     return () => {
       isDisposed = true;
       if (animationFrameId) cancelAnimationFrame(animationFrameId);
       resizeObserver.disconnect();
 
+      if (wheelThrottleTimeoutRef.current) {
+        clearTimeout(wheelThrottleTimeoutRef.current);
+      }
+
       try {
-        scriptInstance?.dispose?.();
+        scriptInstanceRef.current?.dispose?.();
       } catch (e) {
         console.warn('Error disposing script instance:', e);
       }
+      scriptInstanceRef.current = null;
 
       if (worldGroup) {
         worldGroup.traverse((child) => {
@@ -383,8 +453,85 @@ export const ProgrammaticPreviewViewport: React.FC<ProgrammaticPreviewViewportPr
 
       cameraRef.current = null;
       renderer?.dispose();
+      rendererRef.current = null;
+      sceneRef.current = null;
+      worldGroupRef.current = null;
     };
-  }, [code, isPlayingAudio, wireframeMode]);
+  }, []); // Mounted once: stable WebGL context and persistent render loop
+
+  // 2. Dynamic Script Compilation without Destroying WebGL Context
+  useEffect(() => {
+    const worldGroup = worldGroupRef.current;
+    const renderer = rendererRef.current;
+    const scene = sceneRef.current;
+    if (!worldGroup || !renderer || !scene) return;
+
+    try {
+      // Safely dispose old script instance
+      if (scriptInstanceRef.current?.dispose) {
+        try {
+          scriptInstanceRef.current.dispose();
+        } catch (e) {
+          console.warn('Error during previous script disposal:', e);
+        }
+      }
+      scriptInstanceRef.current = null;
+
+      // Clean up previous children inside worldGroup
+      while (worldGroup.children.length > 0) {
+        const child = worldGroup.children[0];
+        worldGroup.remove(child);
+        child.traverse((obj) => {
+          const anyObj = obj as any;
+          if (anyObj.geometry) {
+            try {
+              anyObj.geometry.dispose?.();
+            } catch {}
+          }
+          if (Array.isArray(anyObj.material)) {
+            anyObj.material.forEach((mat: any) => {
+              try {
+                mat?.dispose?.();
+              } catch {}
+            });
+          } else if (anyObj.material) {
+            try {
+              anyObj.material.dispose?.();
+            } catch {}
+          }
+        });
+      }
+
+      // Compile & initialize new script
+      const factory = new Function('THREE', code);
+      const instance = factory(THREE);
+
+      if (!instance || typeof instance.init !== 'function') {
+        throw new Error('Script must return an object with init(group, renderer, scene, THREE)');
+      }
+
+      instance.init(worldGroup, renderer, scene, THREE);
+      scriptInstanceRef.current = instance;
+
+      // Apply wireframe override if active
+      if (wireframeModeRef.current) {
+        worldGroup.traverse((child) => {
+          if ((child as THREE.Mesh).isMesh) {
+            const mesh = child as THREE.Mesh;
+            if (Array.isArray(mesh.material)) {
+              mesh.material.forEach((m) => ((m as any).wireframe = true));
+            } else if (mesh.material) {
+              (mesh.material as any).wireframe = true;
+            }
+          }
+        });
+      }
+
+      setRuntimeError(null);
+    } catch (err: any) {
+      setRuntimeError(err?.message || 'Failed to initialize script');
+    }
+  }, [code]);
 
   // Mouse interaction for camera orbit
   const handleMouseDown = (e: React.MouseEvent) => {
@@ -414,8 +561,18 @@ export const ProgrammaticPreviewViewport: React.FC<ProgrammaticPreviewViewportPr
     const sph = sphericalRef.current;
     const newRadius = Math.max(2.0, Math.min(18.0, sph.radius + e.deltaY * 0.006));
     sph.radius = newRadius;
+
+    if (telemetryBadgeRef.current) {
+      telemetryBadgeRef.current.textContent = `FOV ${cameraFov}° • ${newRadius.toFixed(1)}m`;
+    }
+
     if (onCameraChange) {
-      onCameraChange(cameraFov, parseFloat(newRadius.toFixed(1)));
+      if (!wheelThrottleTimeoutRef.current) {
+        wheelThrottleTimeoutRef.current = setTimeout(() => {
+          wheelThrottleTimeoutRef.current = null;
+          onCameraChange(cameraFov, parseFloat(sphericalRef.current.radius.toFixed(1)));
+        }, 50);
+      }
     }
   };
 
@@ -425,6 +582,9 @@ export const ProgrammaticPreviewViewport: React.FC<ProgrammaticPreviewViewportPr
       phi: Math.PI / 2.3,
       radius: cameraDistance,
     };
+    if (telemetryBadgeRef.current) {
+      telemetryBadgeRef.current.textContent = `FOV ${cameraFov}° • ${cameraDistance.toFixed(1)}m`;
+    }
   };
 
   return (
@@ -444,11 +604,15 @@ export const ProgrammaticPreviewViewport: React.FC<ProgrammaticPreviewViewportPr
       {/* Top Floating Telemetry & Quick Action Controls */}
       <div className="absolute top-2.5 left-2.5 right-2.5 flex items-center justify-between pointer-events-none z-10">
         <div className="flex items-center gap-2 pointer-events-auto">
-          <span className="flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-black/60 backdrop-blur-md border border-white/10 text-[10px] font-mono text-neutral-300">
+          <span className="flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-black/60 border border-white/10 text-[10px] font-mono text-neutral-300">
             <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
-            <span>{fps} FPS</span>
+            <span ref={fpsBadgeRef}>60 FPS</span>
           </span>
-          <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-black/60 backdrop-blur-md border border-white/10 text-sky-300">
+
+          <span
+            ref={telemetryBadgeRef}
+            className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-black/60 border border-white/10 text-sky-300"
+          >
             FOV {cameraFov}° • {cameraDistance.toFixed(1)}m
           </span>
         </div>
@@ -456,8 +620,8 @@ export const ProgrammaticPreviewViewport: React.FC<ProgrammaticPreviewViewportPr
         <div className="flex items-center gap-1.5 pointer-events-auto">
           <button
             type="button"
-            onClick={() => setWireframeMode((prev) => !prev)}
-            className={`p-1.5 rounded-lg border text-xs transition cursor-pointer backdrop-blur-md ${
+            onClick={handleToggleWireframe}
+            className={`p-1.5 rounded-lg border text-xs transition cursor-pointer ${
               wireframeMode
                 ? 'bg-sky-500/20 text-sky-300 border-sky-400/40'
                 : 'bg-black/60 text-neutral-400 hover:text-white border-white/10 hover:border-white/20'
@@ -470,7 +634,7 @@ export const ProgrammaticPreviewViewport: React.FC<ProgrammaticPreviewViewportPr
           <button
             type="button"
             onClick={resetCameraView}
-            className="p-1.5 rounded-lg bg-black/60 hover:bg-black/80 text-neutral-400 hover:text-white border border-white/10 hover:border-white/20 text-xs transition cursor-pointer backdrop-blur-md"
+            className="p-1.5 rounded-lg bg-black/60 hover:bg-black/80 text-neutral-400 hover:text-white border border-white/10 hover:border-white/20 text-xs transition cursor-pointer"
             title="Reset Camera Angle"
           >
             <RotateCcw size={12} />
@@ -480,7 +644,7 @@ export const ProgrammaticPreviewViewport: React.FC<ProgrammaticPreviewViewportPr
 
       {/* Runtime Error Banner */}
       {runtimeError && (
-        <div className="absolute top-12 left-3 right-3 p-2.5 rounded-lg bg-rose-950/90 border border-rose-500/50 backdrop-blur-md text-rose-200 text-xs flex items-start gap-2 z-20 animate-in fade-in">
+        <div className="absolute top-12 left-3 right-3 p-2.5 rounded-lg bg-rose-950/90 border border-rose-500/50 text-rose-200 text-xs flex items-start gap-2 z-20 animate-in fade-in">
           <AlertCircle size={15} className="text-rose-400 shrink-0 mt-0.5" />
           <div className="flex-1 min-w-0 font-mono text-[11px] leading-tight break-words">
             {runtimeError}
@@ -490,15 +654,16 @@ export const ProgrammaticPreviewViewport: React.FC<ProgrammaticPreviewViewportPr
 
       {/* Bottom Floating Audio Reactivity Controls & Frequency Meter */}
       {showAudioControls && (
-        <div className="absolute bottom-2.5 left-2.5 right-2.5 p-2 rounded-xl bg-black/70 backdrop-blur-md border border-white/10 z-10 flex items-center justify-between gap-2">
+        <div className="absolute bottom-2.5 left-2.5 right-2.5 p-2 rounded-xl bg-black/70 border border-white/10 z-10 flex items-center justify-between gap-2">
           {/* Signal Meters */}
           <div className="flex items-center gap-2 text-[10px] font-mono">
             <div className="flex items-center gap-1">
               <span className="text-neutral-500 text-[9px]">BASS</span>
               <div className="w-10 h-1.5 rounded-full bg-white/10 overflow-hidden">
                 <div
+                  ref={bassMeterRef}
                   className="h-full bg-sky-400 transition-all duration-75"
-                  style={{ width: `${Math.min(100, liveSignals.bass * 100)}%` }}
+                  style={{ width: '0%' }}
                 />
               </div>
             </div>
@@ -507,8 +672,9 @@ export const ProgrammaticPreviewViewport: React.FC<ProgrammaticPreviewViewportPr
               <span className="text-neutral-500 text-[9px]">MID</span>
               <div className="w-10 h-1.5 rounded-full bg-white/10 overflow-hidden">
                 <div
+                  ref={midMeterRef}
                   className="h-full bg-indigo-400 transition-all duration-75"
-                  style={{ width: `${Math.min(100, liveSignals.mid * 100)}%` }}
+                  style={{ width: '0%' }}
                 />
               </div>
             </div>
@@ -517,18 +683,16 @@ export const ProgrammaticPreviewViewport: React.FC<ProgrammaticPreviewViewportPr
               <span className="text-neutral-500 text-[9px]">TREBLE</span>
               <div className="w-10 h-1.5 rounded-full bg-white/10 overflow-hidden">
                 <div
+                  ref={trebleMeterRef}
                   className="h-full bg-purple-400 transition-all duration-75"
-                  style={{ width: `${Math.min(100, liveSignals.treble * 100)}%` }}
+                  style={{ width: '0%' }}
                 />
               </div>
             </div>
 
             <div
-              className={`w-2.5 h-2.5 rounded-full border transition-all ${
-                liveSignals.beat > 0.4
-                  ? 'bg-rose-500 border-rose-300 shadow-[0_0_8px_rgba(244,63,94,0.8)] scale-110'
-                  : 'bg-neutral-800 border-neutral-700'
-              }`}
+              ref={beatDotRef}
+              className="w-2.5 h-2.5 rounded-full border bg-neutral-800 border-neutral-700 transition-all"
               title="Beat Pulse Detection"
             />
           </div>

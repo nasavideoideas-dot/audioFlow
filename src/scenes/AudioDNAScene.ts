@@ -52,22 +52,32 @@ export class AudioDNAScene implements IVisualScene {
   public update(ctx: SceneRenderContext) {
     if (!this.strand1Geo || !this.strand2Geo || !this.rungGeo) return;
 
-    this.time += ctx.delta;
+    this.time += Number.isFinite(ctx.delta) ? ctx.delta : 0.016;
 
-    const bass = (ctx.bass ?? ctx.features.bassValue) * ctx.targets.deformation;
-    const mid = (ctx.mid ?? ctx.features.midValue) * ctx.targets.rotation;
-    const treble = (ctx.treble ?? ctx.features.trebleValue) * (1.0 + ctx.targets.glowIntensity * 0.3);
-    const beat = (ctx.beatPulse ?? ctx.features.beatPulse) * ctx.targets.scalePulse;
+    const deform = ctx.targets?.deformation ?? 1.0;
+    const rot = ctx.targets?.rotation ?? 1.0;
+    const glow = ctx.targets?.glowIntensity ?? 0.5;
+    const scalePulse = ctx.targets?.scalePulse ?? 1.0;
+
+    const rawBass = ctx.bass ?? ctx.features?.bassValue ?? 0;
+    const rawMid = ctx.mid ?? ctx.features?.midValue ?? 0;
+    const rawTreble = ctx.treble ?? ctx.features?.trebleValue ?? 0;
+    const rawBeat = ctx.beatPulse ?? ctx.features?.beatPulse ?? 0;
+
+    const bass = (Number.isFinite(rawBass) ? rawBass : 0) * (Number.isFinite(deform) ? deform : 1.0);
+    const mid = (Number.isFinite(rawMid) ? rawMid : 0) * (Number.isFinite(rot) ? rot : 1.0);
+    const treble = (Number.isFinite(rawTreble) ? rawTreble : 0) * (1.0 + (Number.isFinite(glow) ? glow : 0) * 0.3);
+    const beat = (Number.isFinite(rawBeat) ? rawBeat : 0) * (Number.isFinite(scalePulse) ? scalePulse : 1.0);
 
     // Progress through song transforms the DNA structure
-    const songProgress = ctx.features.duration > 0 ? ctx.features.currentTime / ctx.features.duration : 0.5;
+    const songProgress = (ctx.features?.duration ?? 0) > 0 ? (ctx.features.currentTime / ctx.features.duration) : 0.5;
 
     const pos1 = this.strand1Geo.attributes.position.array as Float32Array;
     const pos2 = this.strand2Geo.attributes.position.array as Float32Array;
     const rPos = this.rungGeo.attributes.position.array as Float32Array;
 
-    const twistFactor = 2.5 + songProgress * 3.0 + mid * 1.5 * ctx.targets.rotation;
-    const currentRadius = this.radius * (1.0 + bass * 0.45 * ctx.targets.deformation + beat * 0.35 * ctx.targets.scalePulse);
+    const twistFactor = 2.5 + songProgress * 3.0 + mid * 1.5 * (Number.isFinite(rot) ? rot : 1.0);
+    const currentRadius = this.radius * (1.0 + bass * 0.45 * (Number.isFinite(deform) ? deform : 1.0) + beat * 0.35 * (Number.isFinite(scalePulse) ? scalePulse : 1.0));
 
     for (let i = 0; i < this.rungCount; i++) {
       const t = (i / (this.rungCount - 1)) - 0.5; // -0.5 to 0.5

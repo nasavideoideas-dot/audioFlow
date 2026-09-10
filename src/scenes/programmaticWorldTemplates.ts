@@ -56,7 +56,8 @@ return {
 
     for (let i = 0; i < particleCount; i++) {
       const theta = Math.random() * Math.PI * 2;
-      const phi = Math.acos(Math.random() * 2 - 1);
+      const cosVal = Math.max(-1, Math.min(1, Math.random() * 2 - 1));
+      const phi = Math.acos(cosVal);
       const r = 2.4 + Math.random() * 1.8;
 
       const x = r * Math.sin(phi) * Math.cos(theta);
@@ -80,6 +81,7 @@ return {
 
     pGeom.setAttribute('position', new THREE.BufferAttribute(positions, 3));
     pGeom.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+    pGeom.computeBoundingSphere();
 
     const pMat = new THREE.PointsMaterial({
       size: 0.055,
@@ -89,6 +91,7 @@ return {
       blending: THREE.AdditiveBlending,
     });
     this.particles = new THREE.Points(pGeom, pMat);
+    this.particles.frustumCulled = false;
     group.add(this.particles);
 
     // 4. Equatorial Gimbal Ring
@@ -104,7 +107,12 @@ return {
   },
 
   update(ctx, THREE) {
-    const { delta, elapsedTime, bass, mid, treble, beatPulse } = ctx;
+    const delta = Number.isFinite(ctx.delta) ? ctx.delta : 0.016;
+    const elapsedTime = Number.isFinite(ctx.elapsedTime) ? ctx.elapsedTime : 0;
+    const bass = Number.isFinite(ctx.bass) ? ctx.bass : 0;
+    const mid = Number.isFinite(ctx.mid) ? ctx.mid : 0;
+    const treble = Number.isFinite(ctx.treble) ? ctx.treble : 0;
+    const beatPulse = Number.isFinite(ctx.beatPulse) ? ctx.beatPulse : 0;
 
     // 1. Mesh audio-reactive rotation & scale
     if (this.mesh) {
@@ -136,10 +144,14 @@ return {
       const count = arr.length / 3;
       const expansion = 1.0 + beatPulse * 0.45 + bass * 0.25;
 
+      if (!this.originalPos || this.originalPos.length < count * 3) {
+        this.originalPos = new Float32Array(arr);
+      }
+
       for (let i = 0; i < count; i++) {
-        const ox = this.originalPos[i * 3];
-        const oy = this.originalPos[i * 3 + 1];
-        const oz = this.originalPos[i * 3 + 2];
+        const ox = Number.isFinite(this.originalPos[i * 3]) ? this.originalPos[i * 3] : 0;
+        const oy = Number.isFinite(this.originalPos[i * 3 + 1]) ? this.originalPos[i * 3 + 1] : 0;
+        const oz = Number.isFinite(this.originalPos[i * 3 + 2]) ? this.originalPos[i * 3 + 2] : 0;
 
         // Harmonic ripple wave
         const wave = Math.sin(elapsedTime * 3.0 + i * 0.05) * 0.12 * (1.0 + treble);
@@ -389,6 +401,7 @@ return {
 
     geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
     geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+    geometry.computeBoundingSphere();
 
     const material = new THREE.PointsMaterial({
       size: 0.05,
@@ -399,6 +412,7 @@ return {
     });
 
     this.points = new THREE.Points(geometry, material);
+    this.points.frustumCulled = false;
     group.add(this.points);
 
     // Singularity Black Hole Sphere
@@ -420,7 +434,12 @@ return {
   },
 
   update(ctx, THREE) {
-    const { delta, elapsedTime, bass, mid, treble, beatPulse } = ctx;
+    const delta = Number.isFinite(ctx.delta) ? ctx.delta : 0.016;
+    const elapsedTime = Number.isFinite(ctx.elapsedTime) ? ctx.elapsedTime : 0;
+    const bass = Number.isFinite(ctx.bass) ? ctx.bass : 0;
+    const mid = Number.isFinite(ctx.mid) ? ctx.mid : 0;
+    const treble = Number.isFinite(ctx.treble) ? ctx.treble : 0;
+    const beatPulse = Number.isFinite(ctx.beatPulse) ? ctx.beatPulse : 0;
 
     if (this.points) {
       const posAttr = this.points.geometry.attributes.position;

@@ -120,24 +120,34 @@ export class BlackHoleScene implements IVisualScene {
   public update(ctx: SceneRenderContext) {
     if (!this.particleGeo || !this.photonMat) return;
 
-    this.time += ctx.delta;
+    this.time += Number.isFinite(ctx.delta) ? ctx.delta : 0.016;
 
-    const bass = (ctx.bass ?? ctx.features.bassValue) * ctx.targets.deformation;
-    const mid = (ctx.mid ?? ctx.features.midValue) * ctx.targets.particleSpeed;
-    const treble = (ctx.treble ?? ctx.features.trebleValue) * (1.0 + ctx.targets.glowIntensity * 0.3);
-    const beat = (ctx.beatPulse ?? ctx.features.beatPulse) * ctx.targets.scalePulse;
+    const deform = ctx.targets?.deformation ?? 1.0;
+    const pSpeed = ctx.targets?.particleSpeed ?? 1.0;
+    const glow = ctx.targets?.glowIntensity ?? 0.5;
+    const scalePulse = ctx.targets?.scalePulse ?? 1.0;
+
+    const rawBass = ctx.bass ?? ctx.features?.bassValue ?? 0;
+    const rawMid = ctx.mid ?? ctx.features?.midValue ?? 0;
+    const rawTreble = ctx.treble ?? ctx.features?.trebleValue ?? 0;
+    const rawBeat = ctx.beatPulse ?? ctx.features?.beatPulse ?? 0;
+
+    const bass = (Number.isFinite(rawBass) ? rawBass : 0) * (Number.isFinite(deform) ? deform : 1.0);
+    const mid = (Number.isFinite(rawMid) ? rawMid : 0) * (Number.isFinite(pSpeed) ? pSpeed : 1.0);
+    const treble = (Number.isFinite(rawTreble) ? rawTreble : 0) * (1.0 + (Number.isFinite(glow) ? glow : 0) * 0.3);
+    const beat = (Number.isFinite(rawBeat) ? rawBeat : 0) * (Number.isFinite(scalePulse) ? scalePulse : 1.0);
 
     // Photon ring uniforms
     this.photonMat.uniforms.uTime.value = this.time;
     this.photonMat.uniforms.uIntensity.value =
-      1.8 + beat * 3.5 * ctx.targets.scalePulse + bass * 1.8 * ctx.targets.deformation + ctx.effects.glow * ctx.targets.glowIntensity;
+      1.8 + beat * 3.5 * (Number.isFinite(scalePulse) ? scalePulse : 1.0) + bass * 1.8 * (Number.isFinite(deform) ? deform : 1.0) + (ctx.effects?.glow ?? 0.5) * (Number.isFinite(glow) ? glow : 0.5);
     this.photonMat.uniforms.uColor.value.set(ctx.config.accentColor);
 
     // Accretion disk particles rotation & audio warping
     const positions = this.particleGeo.attributes.position.array as Float32Array;
     const colors = this.particleGeo.attributes.color.array as Float32Array;
-    const speedMult = (1.0 + mid * 2.2 * ctx.targets.particleSpeed) * ctx.motion.speed;
-    const gravPull = bass * 0.2 * ctx.targets.deformation;
+    const speedMult = (1.0 + mid * 2.2 * (Number.isFinite(pSpeed) ? pSpeed : 1.0)) * (ctx.motion?.speed ?? 1.0);
+    const gravPull = bass * 0.2 * (Number.isFinite(deform) ? deform : 1.0);
 
     const primaryCol = new THREE.Color(ctx.config.primaryColor);
     const secondaryCol = new THREE.Color(ctx.config.secondaryColor);

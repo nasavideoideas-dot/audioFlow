@@ -75,12 +75,22 @@ export class ParticleUniverseScene implements IVisualScene {
   public update(ctx: SceneRenderContext) {
     if (!this.geometry || !this.points) return;
 
-    this.time += ctx.delta;
+    this.time += Number.isFinite(ctx.delta) ? ctx.delta : 0.016;
 
-    const bass = (ctx.bass ?? ctx.features.bassValue) * ctx.targets.deformation;
-    const mid = (ctx.mid ?? ctx.features.midValue) * ctx.targets.particleSpeed;
-    const treble = (ctx.treble ?? ctx.features.trebleValue) * (1.0 + ctx.targets.glowIntensity * 0.3);
-    const beat = (ctx.beatPulse ?? ctx.features.beatPulse) * ctx.targets.scalePulse;
+    const deform = ctx.targets?.deformation ?? 1.0;
+    const pSpeed = ctx.targets?.particleSpeed ?? 1.0;
+    const glow = ctx.targets?.glowIntensity ?? 0.5;
+    const scalePulse = ctx.targets?.scalePulse ?? 1.0;
+
+    const rawBass = ctx.bass ?? ctx.features?.bassValue ?? 0;
+    const rawMid = ctx.mid ?? ctx.features?.midValue ?? 0;
+    const rawTreble = ctx.treble ?? ctx.features?.trebleValue ?? 0;
+    const rawBeat = ctx.beatPulse ?? ctx.features?.beatPulse ?? 0;
+
+    const bass = (Number.isFinite(rawBass) ? rawBass : 0) * (Number.isFinite(deform) ? deform : 1.0);
+    const mid = (Number.isFinite(rawMid) ? rawMid : 0) * (Number.isFinite(pSpeed) ? pSpeed : 1.0);
+    const treble = (Number.isFinite(rawTreble) ? rawTreble : 0) * (1.0 + (Number.isFinite(glow) ? glow : 0) * 0.3);
+    const beat = (Number.isFinite(rawBeat) ? rawBeat : 0) * (Number.isFinite(scalePulse) ? scalePulse : 1.0);
 
     const positions = this.geometry.attributes.position.array as Float32Array;
     const colors = this.geometry.attributes.color.array as Float32Array;
@@ -96,16 +106,16 @@ export class ParticleUniverseScene implements IVisualScene {
         const y = positions[i * 3 + 1];
         const z = positions[i * 3 + 2];
         const dist = Math.max(0.1, Math.sqrt(x * x + y * y + z * z));
-        const impulse = (beat * 3.8 * ctx.targets.scalePulse) / dist;
+        const impulse = (beat * 3.8 * (Number.isFinite(scalePulse) ? scalePulse : 1.0)) / dist;
         this.burstVelocities[i * 3] += (x / dist) * impulse;
         this.burstVelocities[i * 3 + 1] += (y / dist) * impulse;
         this.burstVelocities[i * 3 + 2] += (z / dist) * impulse;
       }
     }
 
-    const flowSpeed = (0.5 + mid * 1.5) * ctx.motion.speed * (0.8 + ctx.targets.particleSpeed * 0.4);
-    const turbulence = treble * 1.2 * ctx.motion.intensity;
-    const expansion = 1.0 + bass * 0.5 * ctx.targets.deformation;
+    const flowSpeed = (0.5 + mid * 1.5) * (ctx.motion?.speed ?? 1.0) * (0.8 + (Number.isFinite(pSpeed) ? pSpeed : 1.0) * 0.4);
+    const turbulence = treble * 1.2 * (ctx.motion?.intensity ?? 1.0);
+    const expansion = 1.0 + bass * 0.5 * (Number.isFinite(deform) ? deform : 1.0);
 
     for (let i = 0; i < this.count; i++) {
       const idx = i * 3;

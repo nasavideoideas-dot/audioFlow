@@ -34,7 +34,27 @@ export function getProgrammaticWorlds(): ProgrammaticWorldDefinition[] {
       saveInitialStarterTemplates();
       return STARTER_PROGRAMMATIC_TEMPLATES;
     }
-    return parsed;
+
+    // Always keep built-in templates in sync with the latest code improvements
+    let hasBuiltinUpdates = false;
+    const synced = parsed.map((world) => {
+      if (world.isBuiltin) {
+        const fresh = STARTER_PROGRAMMATIC_TEMPLATES.find((t) => t.id === world.id);
+        if (fresh && fresh.code !== world.code) {
+          hasBuiltinUpdates = true;
+          return { ...fresh, ...world, code: fresh.code };
+        }
+      }
+      return world;
+    });
+
+    if (hasBuiltinUpdates) {
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(synced));
+      } catch {}
+    }
+
+    return synced;
   } catch (err) {
     console.warn('Failed to load programmatic worlds from localStorage:', err);
     return STARTER_PROGRAMMATIC_TEMPLATES;
