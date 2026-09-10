@@ -98,6 +98,9 @@ export class ParticleUniverseScene implements IVisualScene {
     const primaryCol = new THREE.Color(ctx.config.primaryColor);
     const secondaryCol = new THREE.Color(ctx.config.secondaryColor);
     const accentCol = new THREE.Color(ctx.config.accentColor);
+    const pR = primaryCol.r, pG = primaryCol.g, pB = primaryCol.b;
+    const sR = secondaryCol.r, sG = secondaryCol.g, sB = secondaryCol.b;
+    const aR = accentCol.r, aG = accentCol.g, aB = accentCol.b;
 
     // Apply beat burst impulses
     if (beat > 0.6) {
@@ -140,17 +143,21 @@ export class ParticleUniverseScene implements IVisualScene {
       positions[idx] += (positions[idx] * (targetR / Math.max(0.1, curDist)) - positions[idx]) * pull;
       positions[idx + 2] += (positions[idx + 2] * (targetR / Math.max(0.1, curDist)) - positions[idx + 2]) * pull;
 
-      // Color gradation with orbital phase, speed and beat
+      // Color gradation with orbital phase, speed and beat (direct float lerp - zero allocations)
       const speedMag = Math.sqrt(this.burstVelocities[idx] ** 2 + this.burstVelocities[idx + 1] ** 2 + this.burstVelocities[idx + 2] ** 2);
       const tCol = Math.min(1.0, speedMag * 0.35 + beat * 0.5);
       const orbitPhase = Math.sin((i / this.count) * Math.PI * 4 + this.time * 0.5) * 0.5 + 0.5;
-      const col = primaryCol.clone().lerp(secondaryCol, orbitPhase);
+      let r = pR + (sR - pR) * orbitPhase;
+      let g = pG + (sG - pG) * orbitPhase;
+      let b = pB + (sB - pB) * orbitPhase;
       if (tCol > 0.05) {
-        col.lerp(accentCol, tCol);
+        r += (aR - r) * tCol;
+        g += (aG - g) * tCol;
+        b += (aB - b) * tCol;
       }
-      colors[idx] = col.r;
-      colors[idx + 1] = col.g;
-      colors[idx + 2] = col.b;
+      colors[idx] = r;
+      colors[idx + 1] = g;
+      colors[idx + 2] = b;
     }
 
     this.geometry.attributes.position.needsUpdate = true;

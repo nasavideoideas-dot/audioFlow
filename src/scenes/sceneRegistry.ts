@@ -190,6 +190,9 @@ export function getDefaultCameraHint(worldId: WorldId): { fov: number; distance:
     const scene = createVisualScene(worldId);
     if (scene.getCameraHint) {
       const hint = scene.getCameraHint();
+      try {
+        scene.dispose?.();
+      } catch {}
       return {
         fov: hint.fov ?? 48,
         distance: hint.distance ?? 7.5,
@@ -197,6 +200,9 @@ export function getDefaultCameraHint(worldId: WorldId): { fov: number; distance:
         target: hint.target,
       };
     }
+    try {
+      scene.dispose?.();
+    } catch {}
   } catch (err) {
     console.warn('Failed to retrieve camera hint for world:', worldId, err);
   }

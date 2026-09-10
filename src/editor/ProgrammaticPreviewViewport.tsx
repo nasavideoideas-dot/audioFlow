@@ -10,6 +10,7 @@ import {
   AlertCircle,
 } from 'lucide-react';
 import { ProgrammaticWorldScriptInstance } from '../scenes/programmaticWorldTypes';
+import { compileSafeProgrammaticScript } from '../scenes/safeScriptSandbox';
 import { SceneRenderContext } from '../scenes/BaseScene';
 import { AudioSensitivities, MotionConfig } from '../types';
 
@@ -144,13 +145,30 @@ export const ProgrammaticPreviewViewport: React.FC<ProgrammaticPreviewViewportPr
     let animationFrameId: number | null = null;
     let isDisposed = false;
 
+    // Context loss handler to prevent browser from blocking WebGL on context eviction
+    const handleContextLost = (e: Event) => {
+      e.preventDefault();
+      console.warn('ProgrammaticPreviewViewport: WebGL context lost prevented to allow recovery.');
+    };
+    canvas.addEventListener('webglcontextlost', handleContextLost, false);
+
     try {
-      renderer = new THREE.WebGLRenderer({
-        canvas,
-        antialias: true,
-        alpha: true,
-        powerPreference: 'high-performance',
-      });
+      try {
+        renderer = new THREE.WebGLRenderer({
+          canvas,
+          antialias: true,
+          alpha: true,
+          powerPreference: 'default',
+        });
+      } catch (e1) {
+        console.warn('Primary WebGL creation failed in programmatic viewport, retrying with conservative fallback:', e1);
+        renderer = new THREE.WebGLRenderer({
+          canvas,
+          antialias: false,
+          alpha: false,
+          powerPreference: 'low-power',
+        });
+      }
       // Cap pixel ratio to 1.5 to prevent GPU fill-rate exhaustion
       renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
       const width = container.clientWidth || 400;
@@ -468,7 +486,10 @@ export const ProgrammaticPreviewViewport: React.FC<ProgrammaticPreviewViewportPr
       }
 
       cameraRef.current = null;
-      renderer?.dispose();
+      if (renderer) {
+        renderer.dispose();
+      }
+      canvas.removeEventListener('webglcontextlost', handleContextLost);
       rendererRef.current = null;
       sceneRef.current = null;
       worldGroupRef.current = null;
@@ -518,13 +539,8 @@ export const ProgrammaticPreviewViewport: React.FC<ProgrammaticPreviewViewportPr
         });
       }
 
-      // Compile & initialize new script
-      const factory = new Function('THREE', code);
-      const instance = factory(THREE);
-
-      if (!instance || typeof instance.init !== 'function') {
-        throw new Error('Script must return an object with init(group, renderer, scene, THREE)');
-      }
+      // Compile & initialize new script inside hardened sandbox
+      const instance = compileSafeProgrammaticScript(code);
 
       instance.init(worldGroup, renderer, scene, THREE);
       scriptInstanceRef.current = instance;

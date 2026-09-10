@@ -71,8 +71,12 @@ export class AudioEngine {
     this.fileName = `${info.id}.wav`;
     this.pausedAt = 0;
 
+    if (this.analyzer) {
+      this.analyzer.setBpmHint(info.bpm, true);
+    }
+
     // Run deterministic offline analysis for timeline waveform & export
-    this.offlineResult = analyzeAudioBufferDeterministically(buffer);
+    this.offlineResult = analyzeAudioBufferDeterministically(buffer, 60, info.bpm);
     this.notify();
   }
 
@@ -91,7 +95,11 @@ export class AudioEngine {
     this.trackArtist = 'Uploaded Track';
     this.pausedAt = 0;
 
+    // Run deterministic offline analysis with automatic tempo detection
     this.offlineResult = analyzeAudioBufferDeterministically(buffer);
+    if (this.analyzer && this.offlineResult.bpm) {
+      this.analyzer.setBpmHint(this.offlineResult.bpm, false);
+    }
     this.notify();
   }
 

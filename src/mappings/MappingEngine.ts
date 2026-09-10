@@ -6,9 +6,9 @@ export const DEFAULT_MAPPINGS: MappingRule[] = [
     input: 'bass',
     target: 'deformation',
     sensitivity: 1.2,
-    smoothing: 0.8,
-    min: 0.1,
-    max: 2.0,
+    smoothing: 0.7,
+    min: 0.2,
+    max: 2.2,
     curve: 'exponential',
     invert: false,
   },
@@ -16,9 +16,9 @@ export const DEFAULT_MAPPINGS: MappingRule[] = [
     id: 'rule-mid-particle',
     input: 'mid',
     target: 'particleSpeed',
-    sensitivity: 1.0,
-    smoothing: 0.85,
-    min: 0.2,
+    sensitivity: 1.1,
+    smoothing: 0.75,
+    min: 0.3,
     max: 2.5,
     curve: 'linear',
     invert: false,
@@ -27,10 +27,10 @@ export const DEFAULT_MAPPINGS: MappingRule[] = [
     id: 'rule-treble-glow',
     input: 'treble',
     target: 'glowIntensity',
-    sensitivity: 1.1,
-    smoothing: 0.75,
-    min: 0.0,
-    max: 1.8,
+    sensitivity: 1.2,
+    smoothing: 0.65,
+    min: 0.1,
+    max: 2.0,
     curve: 'smoothstep',
     invert: false,
   },
@@ -38,10 +38,10 @@ export const DEFAULT_MAPPINGS: MappingRule[] = [
     id: 'rule-beat-pulse',
     input: 'beat',
     target: 'scalePulse',
-    sensitivity: 1.3,
-    smoothing: 0.5,
-    min: 0.0,
-    max: 1.5,
+    sensitivity: 1.4,
+    smoothing: 0.45,
+    min: 0.1,
+    max: 1.8,
     curve: 'exponential',
     invert: false,
   },
@@ -49,9 +49,9 @@ export const DEFAULT_MAPPINGS: MappingRule[] = [
     id: 'rule-energy-camera',
     input: 'energy',
     target: 'cameraMotion',
-    sensitivity: 0.9,
-    smoothing: 0.9,
-    min: 0.1,
+    sensitivity: 1.0,
+    smoothing: 0.75,
+    min: 0.2,
     max: 1.8,
     curve: 'linear',
     invert: false,
@@ -60,10 +60,10 @@ export const DEFAULT_MAPPINGS: MappingRule[] = [
     id: 'rule-mid-rotation',
     input: 'mid',
     target: 'rotation',
-    sensitivity: 0.8,
-    smoothing: 0.88,
+    sensitivity: 0.9,
+    smoothing: 0.8,
     min: 0.2,
-    max: 1.6,
+    max: 1.8,
     curve: 'linear',
     invert: false,
   },
@@ -164,9 +164,12 @@ export class MappingEngine {
       // Map between min and max
       const mapped = rule.min + val * (rule.max - rule.min);
 
-      // Damping / smoothing
-      const alpha = Math.max(0.05, Math.min(1.0, 1.0 - rule.smoothing));
+      // Damping / smoothing with snappy attack for audio impacts and musical release
+      const userAlpha = Math.max(0.08, Math.min(1.0, 1.0 - rule.smoothing));
+      const isTransient = rule.target === 'scalePulse' || rule.input === 'beat' || rule.input === 'onset';
+      const attackAlpha = isTransient ? 0.95 : Math.max(0.65, userAlpha * 2.2);
       const prev = this.smoothedValues[rule.target] ?? mapped;
+      const alpha = mapped > prev ? attackAlpha : userAlpha;
       const smoothed = prev + (mapped - prev) * alpha;
       this.smoothedValues[rule.target] = smoothed;
 

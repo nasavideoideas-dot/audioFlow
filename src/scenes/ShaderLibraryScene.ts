@@ -20,10 +20,12 @@ export class ShaderLibraryScene implements IVisualScene {
   private lastCustomFrag?: string;
   private lastCustomVert?: string;
   private hasFallbackOccurred = false;
+  private renderer?: THREE.WebGLRenderer;
   private compileErrorListener?: () => void;
   private customUpdateListener?: (e: Event) => void;
 
   public init(renderer: THREE.WebGLRenderer, scene: THREE.Scene) {
+    this.renderer = renderer;
     this.buildShaderMesh('pulse');
 
     // Listen for WebGL shader compilation failure events to auto-fallback safely
@@ -126,30 +128,70 @@ export class ShaderLibraryScene implements IVisualScene {
       uDepthParallax: { value: 1.0 },
       uCameraMovement: { value: 1.0 },
       uResolution: { value: new THREE.Vector2(window.innerWidth, window.innerHeight) },
+      // Tempo & Beat Synchronization Uniforms
+      uTempo: { value: 120.0 },
+      uBeatPhase: { value: 0.0 },
+      uBarPhase: { value: 0.0 },
+      uTempoTime: { value: 0.0 },
+      uBeatPulse: { value: 0.0 },
     });
 
-    try {
-      this.material = new THREE.ShaderMaterial({
-        vertexShader: vertCode,
-        fragmentShader: fragCode,
-        uniforms: createUniforms(),
-        side: THREE.DoubleSide,
-        transparent: true,
-        wireframe: wire,
-      });
-    } catch (e) {
-      console.warn('Failed to initialize ShaderMaterial, falling back to default template:', e);
-      vertCode = tmpl.vertexShader;
-      fragCode = tmpl.fragmentShader;
-      this.material = new THREE.ShaderMaterial({
-        vertexShader: vertCode,
-        fragmentShader: fragCode,
-        uniforms: createUniforms(),
-        side: THREE.DoubleSide,
-        transparent: true,
-        wireframe: wire,
-      });
+    let material = new THREE.ShaderMaterial({
+      vertexShader: vertCode,
+      fragmentShader: fragCode,
+      uniforms: createUniforms(),
+      side: THREE.DoubleSide,
+      transparent: true,
+      wireframe: wire,
+    });
+
+    if (this.renderer && (customVert || customFrag)) {
+      const origConsole = console.error;
+      let hasCompileError = false;
+      console.error = (...args: any[]) => {
+        const text = args
+          .map((a) => (typeof a === 'string' ? a : a?.message || ''))
+          .join(' ');
+        if (
+          text.includes('THREE.WebGLProgram') ||
+          text.includes('Shader Error') ||
+          text.includes('VALIDATE_STATUS') ||
+          text.includes('not compiled')
+        ) {
+          hasCompileError = true;
+          return;
+        }
+        origConsole.apply(console, args);
+      };
+
+      try {
+        const testMesh = new THREE.Mesh(this.geometry, material);
+        const testScene = new THREE.Scene();
+        testScene.add(testMesh);
+        const testCam = new THREE.PerspectiveCamera();
+        this.renderer.compile(testScene, testCam);
+      } catch {
+        hasCompileError = true;
+      } finally {
+        console.error = origConsole;
+      }
+
+      if (hasCompileError) {
+        material.dispose();
+        vertCode = tmpl.vertexShader;
+        fragCode = tmpl.fragmentShader;
+        material = new THREE.ShaderMaterial({
+          vertexShader: vertCode,
+          fragmentShader: fragCode,
+          uniforms: createUniforms(),
+          side: THREE.DoubleSide,
+          transparent: true,
+          wireframe: wire,
+        });
+      }
     }
+
+    this.material = material;
 
     this.mesh = new THREE.Mesh(this.geometry, this.material);
     this.group.add(this.mesh);
@@ -266,11 +308,30 @@ export class ShaderLibraryScene implements IVisualScene {
     u.uIntensity.value = intensity;
     u.uAudioReactivity.value = audioReactivity;
     u.uComplexity.value = complexity;
+
+    // Tempo & Beat Synchronization uniforms
+    const bpm = ctx.bpm ?? ctx.features?.bpm ?? 120.0;
+    const beatPhase = ctx.beatPhase ?? ctx.features?.beatPhase ?? 0.0;
+    const barPhase = ctx.barPhase ?? ctx.features?.barPhase ?? 0.0;
+    const tempoTime = ctx.tempoTime ?? ctx.features?.tempoTime ?? (this.time * (bpm / 60.0));
+    const tempoPulse = ctx.tempoPulse ?? ctx.features?.tempoPulse ?? Math.exp(-beatPhase * 6.5);
+
+    if (u.uTempo) u.uTempo.value = bpm;
+    if (u.uBeatPhase) u.uBeatPhase.value = beatPhase;
+    if (u.uBarPhase) u.uBarPhase.value = barPhase;
+    if (u.uTempoTime) u.uTempoTime.value = tempoTime;
+    if (u.uBeatPulse) u.uBeatPulse.value = tempoPulse;
     if (u.uMotionIntensity) u.uMotionIntensity.value = motionIntensity;
     if (u.uMotionDistortion) u.uMotionDistortion.value = motionDistortion;
     if (u.uDepthParallax) u.uDepthParallax.value = motionDepth;
     if (u.uCameraMovement) u.uCameraMovement.value = cameraMovement;
-    if (u.uResolution) u.uResolution.value.set(window.innerWidth, window.innerHeight);
+    if (u.uResolution) {
+      if (this.renderer) {
+        this.renderer.getSize(u.uResolution.value);
+      } else {
+        u.uResolution.value.set(window.innerWidth, window.innerHeight);
+      }
+    }
 
     // Color Palette: Prioritize template-specific config colors over global scene colors
     const primaryCol = config.primaryColor || ctx.config.primaryColor;

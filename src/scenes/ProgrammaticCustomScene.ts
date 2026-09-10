@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { IVisualScene, SceneRenderContext } from './BaseScene';
 import { ProgrammaticWorldDefinition, ProgrammaticWorldScriptInstance } from './programmaticWorldTypes';
+import { compileSafeProgrammaticScript } from './safeScriptSandbox';
 
 export class ProgrammaticCustomScene implements IVisualScene {
   public group: THREE.Group = new THREE.Group();
@@ -20,20 +21,14 @@ export class ProgrammaticCustomScene implements IVisualScene {
     this.disposeObjects();
 
     try {
-      // Evaluate script using dynamic Function constructor
-      // The script receives THREE and must return an object with init and update
+      // Evaluate script inside the hardened sandbox
       const scriptCode = this.definition.code.trim();
-      const factory = new Function('THREE', scriptCode);
-      const instance = factory(THREE);
+      const instance = compileSafeProgrammaticScript(scriptCode);
 
-      if (instance && typeof instance.init === 'function') {
-        this.instance = instance;
-        this.instance.init(this.group, renderer, scene, THREE);
-        this.hasError = false;
-        this.errorMessage = null;
-      } else {
-        throw new Error('Script must return an object with init(group, renderer, scene, THREE) and update(ctx, THREE)');
-      }
+      this.instance = instance;
+      this.instance.init(this.group, renderer, scene, THREE);
+      this.hasError = false;
+      this.errorMessage = null;
     } catch (err: any) {
       this.hasError = true;
       this.errorMessage = err?.message || String(err);
@@ -134,22 +129,17 @@ export class ProgrammaticCustomScene implements IVisualScene {
         }
       }
 
-      // Sanitize all geometry positions in group to prevent NaN computeBoundingSphere errors
+      // Sanitize geometry positions only when position buffer was actually modified (needsUpdate === true)
       this.group.traverse((obj: any) => {
         const geom = obj.geometry;
-        if (geom?.attributes?.position) {
+        if (geom?.attributes?.position?.needsUpdate) {
           const posAttr = geom.attributes.position;
           const arr = posAttr.array;
           if (arr && arr.length > 0) {
-            let hasNaN = false;
             for (let i = 0; i < arr.length; i++) {
               if (!Number.isFinite(arr[i])) {
                 arr[i] = 0;
-                hasNaN = true;
               }
-            }
-            if (hasNaN) {
-              posAttr.needsUpdate = true;
             }
           }
         }

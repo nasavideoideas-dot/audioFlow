@@ -22,7 +22,7 @@ import { AudioMappingModal } from './AudioMappingModal';
 import { ProjectsModal } from '../components/ProjectsModal';
 import { ExportModal } from './ExportModal';
 import { ShaderLibraryModal } from './ShaderLibraryModal';
-import { Globe, Upload, Tv, Smartphone, Square, Maximize2, RotateCcw } from 'lucide-react';
+import { Globe, Upload, Tv, Smartphone, Square, Maximize2, RotateCcw, RefreshCw, AlertCircle, X } from 'lucide-react';
 import { SceneManager } from '../renderer/SceneManager';
 import { VISUAL_WORLDS, findWorldMetadata, getDefaultCameraHint } from '../scenes/sceneRegistry';
 import { TextOverlay } from './TextOverlay';
@@ -52,6 +52,19 @@ export const EditorView: React.FC<EditorViewProps> = ({
   // WebGL Context Loss & Recovery States
   const [webglError, setWebglError] = useState<string | null>(null);
   const [canvasKey, setCanvasKey] = useState(0);
+  const [isRecoveringWebgl, setIsRecoveringWebgl] = useState(false);
+  const canvasAutoRetryRef = useRef(0);
+  const [audioNotification, setAudioNotification] = useState<string | null>(null);
+
+  const handleRecoverWebgl = () => {
+    setIsRecoveringWebgl(true);
+    setWebglError(null);
+    canvasAutoRetryRef.current = 0;
+    setTimeout(() => {
+      setCanvasKey((k) => k + 1);
+      setIsRecoveringWebgl(false);
+    }, 150);
+  };
 
   // Project state - restored from browser localStorage if available
   const [project, setProject] = useState<Project>(() => {
@@ -168,12 +181,19 @@ export const EditorView: React.FC<EditorViewProps> = ({
   useEffect(() => {
     // Initial audio load
     const setupAudio = async () => {
-      if (initialAudioFile) {
-        await audioEngine.loadFile(initialAudioFile);
-      } else if (initialDemoId) {
-        await audioEngine.loadDemoTrack(initialDemoId);
-      } else {
-        await audioEngine.loadDemoTrack('cyber-drop');
+      try {
+        if (initialAudioFile) {
+          await audioEngine.loadFile(initialAudioFile);
+        } else if (initialDemoId) {
+          await audioEngine.loadDemoTrack(initialDemoId);
+        } else {
+          await audioEngine.loadDemoTrack('cyber-drop');
+        }
+      } catch (err: any) {
+        console.warn('Initial audio load failed, falling back to cyber-drop demo track:', err);
+        try {
+          await audioEngine.loadDemoTrack('cyber-drop');
+        } catch {}
       }
 
       setDuration(audioEngine.getDuration());
@@ -234,8 +254,15 @@ export const EditorView: React.FC<EditorViewProps> = ({
 
       manager.setWorld(project.sceneConfig.worldId);
       setWebglError(null);
+      canvasAutoRetryRef.current = 0;
     } catch (err: any) {
       console.error('Failed to initialize 3D SceneManager:', err);
+      if (canvasAutoRetryRef.current < 2) {
+        canvasAutoRetryRef.current += 1;
+        console.warn('Attempting automatic canvas reset to clear stale context...');
+        setCanvasKey((k) => k + 1);
+        return;
+      }
       const msg = err?.message || 'WebGL context could not be created by the browser.';
       setWebglError(msg);
       return;
@@ -446,6 +473,14 @@ export const EditorView: React.FC<EditorViewProps> = ({
 
   // Audio Upload & Switching Handlers
   const handleLoadAudioFile = async (file: File) => {
+    // 150MB audio file size ceiling to protect against browser tab memory exhaustion
+    const MAX_AUDIO_SIZE = 150 * 1024 * 1024;
+    if (file.size > MAX_AUDIO_SIZE) {
+      setAudioNotification('Audio file exceeds the 150MB limit to prevent browser memory exhaustion.');
+      setTimeout(() => setAudioNotification(null), 6000);
+      return;
+    }
+
     try {
       await audioEngine.loadFile(file);
       const meta = audioEngine.getTrackMeta();
@@ -462,8 +497,11 @@ export const EditorView: React.FC<EditorViewProps> = ({
       setDuration(audioEngine.getDuration());
       setWaveformData(audioEngine.getWaveformData());
       audioEngine.play();
-    } catch (err) {
+      setAudioNotification(null);
+    } catch (err: any) {
       console.error('Failed to load audio file:', err);
+      setAudioNotification('Could not decode audio file. Please ensure it is a valid MP3, WAV, FLAC, or AAC track.');
+      setTimeout(() => setAudioNotification(null), 6000);
     }
   };
 
@@ -743,22 +781,52 @@ export const EditorView: React.FC<EditorViewProps> = ({
             {webglError && (
               <div className="absolute inset-0 z-40 bg-[#07080b]/92 backdrop-blur-md flex flex-col items-center justify-center p-6 text-center animate-fade-in">
                 <div className="w-12 h-12 rounded-full bg-amber-500/15 border border-amber-500/30 flex items-center justify-center mb-3 text-amber-400">
-                  <RotateCcw size={22} className="animate-spin duration-1000" />
+                  <RotateCcw size={22} className={isRecoveringWebgl ? "animate-spin duration-1000" : ""} />
                 </div>
                 <h3 className="text-base font-semibold text-white mb-1.5">3D Graphics Context Reset</h3>
                 <p className="text-xs text-neutral-400 max-w-sm mb-4 leading-relaxed">
-                  The browser or GPU driver temporarily paused the 3D canvas. Click below to reinitialize the graphics engine.
+                  {webglError.includes('blocked') || webglError.includes('hardware acceleration')
+                    ? 'The browser GPU channel was suspended. A quick page reload or engine reset will restore full hardware acceleration.'
+                    : 'The browser or GPU driver temporarily paused the 3D canvas. Click below to reinitialize the graphics engine.'}
                 </p>
+                <div className="flex flex-wrap items-center justify-center gap-2.5">
+                  <button
+                    type="button"
+                    onClick={handleRecoverWebgl}
+                    disabled={isRecoveringWebgl}
+                    className="px-4 py-2 bg-neutral-800 hover:bg-neutral-700 active:scale-95 text-white rounded-lg text-xs font-semibold shadow-md transition flex items-center gap-2 cursor-pointer disabled:opacity-50"
+                  >
+                    <RotateCcw size={14} className={isRecoveringWebgl ? "animate-spin" : ""} />
+                    <span>{isRecoveringWebgl ? 'Reinitializing...' : 'Reset 3D Engine'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => window.location.reload()}
+                    className="px-4 py-2 bg-indigo-600 hover:bg-indigo-500 active:scale-95 text-white rounded-lg text-xs font-semibold shadow-lg shadow-indigo-600/30 transition flex items-center gap-2 cursor-pointer"
+                  >
+                    <RefreshCw size={14} />
+                    <span>Reload Page</span>
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {/* Audio File Notification Banner */}
+            {audioNotification && (
+              <div
+                id="audio-notification-toast"
+                className="absolute top-4 left-1/2 -translate-x-1/2 z-40 max-w-md w-11/12 px-4 py-2.5 bg-[#12151e]/95 border border-sky-500/40 rounded-xl shadow-2xl backdrop-blur-md flex items-center justify-between gap-3 text-xs text-neutral-200 animate-fade-in"
+              >
+                <div className="flex items-center gap-2">
+                  <AlertCircle size={16} className="text-sky-400 shrink-0" />
+                  <span>{audioNotification}</span>
+                </div>
                 <button
                   type="button"
-                  onClick={() => {
-                    setWebglError(null);
-                    setCanvasKey((k) => k + 1);
-                  }}
-                  className="px-4 py-2 bg-indigo-600 hover:bg-indigo-500 active:scale-95 text-white rounded-lg text-xs font-semibold shadow-lg shadow-indigo-600/30 transition flex items-center gap-2 cursor-pointer"
+                  onClick={() => setAudioNotification(null)}
+                  className="p-1 text-neutral-400 hover:text-white transition rounded hover:bg-white/10"
                 >
-                  <RotateCcw size={14} />
-                  <span>Reinitialize 3D Engine</span>
+                  <X size={14} />
                 </button>
               </div>
             )}

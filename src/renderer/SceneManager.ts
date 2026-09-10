@@ -134,6 +134,9 @@ export class SceneManager {
     this.handleContextRestored = () => {
       console.info('AudioFlow: WebGL context restored.');
       this.isContextLost = false;
+      try {
+        this.composer.reset();
+      } catch {}
       window.dispatchEvent(new CustomEvent('audioflow:webgl-context-restored'));
     };
 
@@ -141,7 +144,20 @@ export class SceneManager {
     this.canvas.addEventListener('webglcontextrestored', this.handleContextRestored, false);
 
     // Initialize renderer with fallback profiles
-    this.renderer = this.createRenderer(canvas);
+    try {
+      this.renderer = this.createRenderer(canvas);
+    } catch (initErr) {
+      // Clean up event listeners if creation completely fails
+      if (this.handleContextLost) {
+        this.canvas.removeEventListener('webglcontextlost', this.handleContextLost);
+        this.handleContextLost = null;
+      }
+      if (this.handleContextRestored) {
+        this.canvas.removeEventListener('webglcontextrestored', this.handleContextRestored);
+        this.handleContextRestored = null;
+      }
+      throw initErr;
+    }
 
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -229,20 +245,46 @@ export class SceneManager {
   }
 
   private createRenderer(canvas: HTMLCanvasElement): THREE.WebGLRenderer {
-    // Attempt 1: High-performance with antialiasing
+    // If the canvas element has an existing lost context from a prior React lifecycle,
+    // attempt to restore it via WEBGL_lose_context before Three.js probes gl.VERSION
+    try {
+      const gl = (canvas.getContext('webgl2') || canvas.getContext('webgl')) as WebGLRenderingContext | null;
+      if (gl && gl.isContextLost && gl.isContextLost()) {
+        const loseExt = gl.getExtension('WEBGL_lose_context');
+        if (loseExt && typeof loseExt.restoreContext === 'function') {
+          loseExt.restoreContext();
+        }
+      }
+    } catch {}
+
+    // Attempt 1: Standard high-fidelity profile with default power preference
+    // (avoids GPU switching context drops on dual-GPU laptops / VMs)
+    try {
+      return new THREE.WebGLRenderer({
+        canvas,
+        antialias: true,
+        alpha: true,
+        powerPreference: 'default',
+        preserveDrawingBuffer: true, // required for video recording / canvas capture
+      });
+    } catch (e1) {
+      console.warn('Standard WebGL context creation failed, retrying with high-performance profile:', e1);
+    }
+
+    // Attempt 2: High-performance profile fallback
     try {
       return new THREE.WebGLRenderer({
         canvas,
         antialias: true,
         alpha: true,
         powerPreference: 'high-performance',
-        preserveDrawingBuffer: true, // required for video recording / canvas capture
+        preserveDrawingBuffer: true,
       });
-    } catch (e1) {
-      console.warn('High-performance WebGL context creation failed, retrying with conservative profile:', e1);
+    } catch (e2) {
+      console.warn('High-performance WebGL context creation failed, retrying with conservative profile:', e2);
     }
 
-    // Attempt 2: Standard profile without antialiasing, default power
+    // Attempt 3: Conservative profile without antialiasing
     try {
       return new THREE.WebGLRenderer({
         canvas,
@@ -251,11 +293,11 @@ export class SceneManager {
         powerPreference: 'default',
         preserveDrawingBuffer: true,
       });
-    } catch (e2) {
-      console.warn('Standard WebGL context creation failed, retrying with minimal fallback profile:', e2);
+    } catch (e3) {
+      console.warn('Conservative WebGL context creation failed, retrying with minimal fallback profile:', e3);
     }
 
-    // Attempt 3: Minimal fallback (lowest memory footprint)
+    // Attempt 4: Minimal fallback (lowest memory footprint)
     try {
       return new THREE.WebGLRenderer({
         canvas,
@@ -265,8 +307,8 @@ export class SceneManager {
         preserveDrawingBuffer: false,
         failIfMajorPerformanceCaveat: false,
       });
-    } catch (e3) {
-      console.error('All WebGL context creation attempts failed:', e3);
+    } catch (e4) {
+      console.error('All WebGL context creation attempts failed:', e4);
       throw new Error('WebGL graphics could not be initialized on this browser. Please verify hardware acceleration or refresh.');
     }
   }
@@ -599,13 +641,10 @@ export class SceneManager {
 
     // Smart Framing / Aspect Ratio Compensation
     // Standard baseline is 16:9 widescreen (aspect ~ 1.7778).
-    // In Three.js, camera.fov is strictly vertical. When the viewport is narrower (e.g. 1:1 square or 9:16 portrait),
-    // the horizontal field of view shrinks. We pull the camera back with a smooth square-root ratio so the subject,
-    // orbits, and particle bounds remain fully framed and never cropped or zoomed in.
     const baselineAspect = 16 / 9; // ~1.7778
     const currentAspect = Math.max(0.2, this.camera.aspect || baselineAspect);
     const aspectCompensation = currentAspect < baselineAspect
-      ? Math.max(1.0, Math.min(2.4, Math.sqrt(baselineAspect / currentAspect)))
+      ? Math.max(1.0, Math.min(1.35, Math.sqrt(baselineAspect / currentAspect)))
       : 1.0;
 
     const effectiveBaseDist = (typeof sceneConfig.cameraDistance === 'number' && !isNaN(sceneConfig.cameraDistance) && sceneConfig.cameraDistance > 0)
@@ -668,65 +707,66 @@ export class SceneManager {
       const baseSpeed = orbitSpeed * 0.6;
       let shotDistanceMult = 1.0;
 
-      // Automated director shot styles (wide and framing-preserving so surrounding particles and halo are always visible)
+      // Automated director shot styles
       if (director.style === 'kinetic-zoom') {
         this.directorCurrentAngleX += delta * baseSpeed * 0.9;
         this.directorCurrentAngleY = 0.15 + Math.sin(elapsedTime * 0.8) * 0.12;
-        // Expands framing gently on beats rather than zooming in and losing particles
-        shotDistanceMult = 1.15 + (features.beatPulse * 0.12);
+        shotDistanceMult = 1.05;
       } else if (director.style === 'spiral-dive') {
         this.directorCurrentAngleX += delta * baseSpeed * 1.5;
         this.directorCurrentAngleY = 0.2 + Math.sin(elapsedTime * 0.6) * 0.25;
-        shotDistanceMult = 1.2 + Math.cos(elapsedTime * 0.6) * 0.12;
+        shotDistanceMult = 1.08 + Math.cos(elapsedTime * 0.6) * 0.08;
       } else if (director.style === 'bullet-time') {
         this.directorCurrentAngleX += delta * baseSpeed * 0.3;
         this.directorCurrentAngleY = 0.22 + Math.sin(elapsedTime * 0.4) * 0.1;
-        shotDistanceMult = 1.25;
+        shotDistanceMult = 1.1;
       } else if (director.style === 'wide-orbit') {
         this.directorCurrentAngleX += delta * baseSpeed * 1.0;
         this.directorCurrentAngleY = 0.28 + Math.sin(elapsedTime * 0.4) * 0.08;
-        shotDistanceMult = 1.45;
+        shotDistanceMult = 1.18;
       } else {
         // dynamic-flow or cinematic-cuts cycle through shots
         switch (this.directorShotIndex) {
           case 0: // Wide orbit
             this.directorCurrentAngleX += delta * baseSpeed * 1.0;
             this.directorCurrentAngleY = 0.25 + Math.sin(elapsedTime * 0.4) * 0.1;
-            shotDistanceMult = 1.35;
+            shotDistanceMult = 1.14;
             break;
-          case 1: // Kinetic punch (moderate framing, pulling back on beat so particles burst outward)
+          case 1: // Kinetic punch
             this.directorCurrentAngleX += delta * baseSpeed * 0.8;
             this.directorCurrentAngleY = 0.18 + Math.sin(elapsedTime * 0.8) * 0.1;
-            shotDistanceMult = 1.15 + (features.beatPulse * 0.1);
+            shotDistanceMult = 1.02;
             break;
           case 2: // Hero low angle
             this.directorCurrentAngleX += delta * baseSpeed * 0.5;
             this.directorCurrentAngleY = -0.18 + Math.sin(elapsedTime * 0.3) * 0.08;
-            shotDistanceMult = 1.18;
+            shotDistanceMult = 1.05;
             break;
           case 3: // Top-down vortex
             this.directorCurrentAngleX += delta * baseSpeed * 1.2;
             this.directorCurrentAngleY = 0.75;
-            shotDistanceMult = 1.32;
+            shotDistanceMult = 1.12;
             break;
           case 4: // Dutch tilt sweep
             this.directorCurrentAngleX += delta * baseSpeed * 0.9;
             this.directorCurrentAngleY = 0.25;
-            shotDistanceMult = 1.22;
+            shotDistanceMult = 1.08;
             break;
           case 5: // Bullet time drift
           default:
             this.directorCurrentAngleX += delta * baseSpeed * 0.35;
             this.directorCurrentAngleY = 0.22 + Math.sin(elapsedTime * 0.5) * 0.12;
-            shotDistanceMult = 1.2;
+            shotDistanceMult = 1.06;
             break;
         }
       }
 
-      // Guarantee that effectiveDist never falls below user's base distance setting
-      const rawDist = (effectiveBaseDist * depthParallax * aspectCompensation * shotDistanceMult * this.directorZoomMultiplier)
-        + (features.beatPulse * 0.35 * targets.cameraMotion * camMovement);
-      const effectiveDist = Math.max(effectiveBaseDist * 0.98, rawDist);
+      // Dynamic beat punch: camera punches slightly inward on drops for punchy cinematic energy
+      const beatImpulse = features.beatPulse * 0.45 * targets.cameraMotion * camMovement;
+      const effectiveDist = Math.max(
+        effectiveBaseDist * 0.65,
+        (effectiveBaseDist * aspectCompensation * shotDistanceMult * this.directorZoomMultiplier) - beatImpulse
+      );
 
       const totalAngleX = this.directorCurrentAngleX + this.manualOrbitX;
       const totalAngleY = this.directorCurrentAngleY + this.manualOrbitY;
@@ -746,9 +786,9 @@ export class SceneManager {
         this.targetCameraPos.z += (Math.random() - 0.5) * shakeMag;
       }
 
-      // Dynamic FOV pulse on drops (gentle expand rather than claustrophobic zoom)
+      // Dynamic FOV pulse on drops
       const fovReact = director.fovReactivity ?? 1.0;
-      const targetFov = sceneConfig.cameraFov + (features.beatPulse * 2.0 * fovReact);
+      const targetFov = sceneConfig.cameraFov + (features.beatPulse * 3.5 * fovReact);
       this.camera.fov += (targetFov - this.camera.fov) * 0.15;
       this.camera.updateProjectionMatrix();
 
@@ -761,9 +801,11 @@ export class SceneManager {
         this.orbitAngle += delta * orbitSpeed * (0.8 + targets.cameraMotion * camMovement * 0.4);
       }
 
+      // Audio beat punch: zooms inward on beats, smooth rebound
+      const beatPunch = features.beatPulse * 0.45 * targets.cameraMotion * camMovement;
       const dist = Math.max(
-        effectiveBaseDist,
-        (effectiveBaseDist * depthParallax * aspectCompensation) + (features.beatPulse * 0.35 * targets.cameraMotion * camMovement)
+        effectiveBaseDist * 0.65,
+        (effectiveBaseDist * aspectCompensation) - beatPunch
       );
       const totalAngleX = this.orbitAngle + this.manualOrbitX;
       const baseElevation = this.sceneHintElevation ?? 0.28;
@@ -778,6 +820,11 @@ export class SceneManager {
         this.cameraLookTarget.y + Math.sin(totalAngleY) * dist + swayY,
         this.cameraLookTarget.z + Math.cos(totalAngleX) * Math.cos(totalAngleY) * dist
       );
+
+      // Audio beat FOV pulse in standard mode
+      const targetFov = effectiveFov + (features.beatPulse * 3.0 * targets.cameraMotion * camMovement);
+      this.camera.fov += (targetFov - this.camera.fov) * 0.15;
+      this.camera.updateProjectionMatrix();
 
       // Smooth camera damping
       this.camera.position.lerp(this.targetCameraPos, 0.15);
@@ -805,6 +852,12 @@ export class SceneManager {
         waveform: features.waveform,
         currentTime: features.currentTime,
         isPlaying: features.isPlaying,
+        bpm: features.bpm,
+        beatPhase: features.beatPhase,
+        barPhase: features.barPhase,
+        tempoTime: features.tempoTime,
+        tempoPulse: features.tempoPulse,
+        isDownbeat: features.isDownbeat,
       };
       this.activeScene.update(ctx);
     }

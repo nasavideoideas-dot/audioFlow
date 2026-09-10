@@ -29,6 +29,7 @@ import {
 } from 'lucide-react';
 import { ProgrammaticWorldDefinition } from '../scenes/programmaticWorldTypes';
 import { STARTER_PROGRAMMATIC_TEMPLATES } from '../scenes/programmaticWorldTemplates';
+import { validateProgrammaticScriptSyntax } from '../scenes/safeScriptSandbox';
 import {
   saveProgrammaticWorld,
   deleteProgrammaticWorld,
@@ -161,25 +162,14 @@ export const ProgrammaticWorldModal: React.FC<ProgrammaticWorldModalProps> = ({
     }
   }, [isOpen, editingWorld]);
 
-  // Real-time script syntax validation
+  // Real-time script syntax validation using hardened sandbox
   useEffect(() => {
     if (!code) {
       setSyntaxError('Script cannot be empty.');
       return;
     }
-    try {
-      const factory = new Function('THREE', code);
-      const res = factory(THREE);
-      if (!res || typeof res.init !== 'function') {
-        setSyntaxError('Script must return an object with init(group, renderer, scene, THREE)');
-      } else if (typeof res.update !== 'function') {
-        setSyntaxError('Script must define an update(ctx, THREE) function');
-      } else {
-        setSyntaxError(null);
-      }
-    } catch (e: any) {
-      setSyntaxError(e?.message || 'Syntax or evaluation error in script.');
-    }
+    const result = validateProgrammaticScriptSyntax(code);
+    setSyntaxError(result.error);
   }, [code]);
 
   // Save handler with shortcut support

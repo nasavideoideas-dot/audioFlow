@@ -62,6 +62,71 @@ export function sanitizeShaderGlsl(code: string): string {
   // Clean up any double decimals if they were introduced
   sanitized = sanitized.replace(/\.0+\.0+/g, '.0');
 
+  // 6. Strip accidental dangling statements, tokens, or snippets appended after the closing brace of void main()
+  // In GLSL shaders, void main() is the entry function. Expressions, loose statements, or snippet blocks
+  // appended outside void main() cause fatal syntax and global initialization errors.
+  const mainMatch = sanitized.match(/void\s+main\s*\([^)]*\)\s*\{/);
+  if (mainMatch && mainMatch.index !== undefined) {
+    const mainOpenBraceIdx = mainMatch.index + mainMatch[0].length - 1;
+    let depth = 0;
+    let mainCloseBraceIdx = -1;
+    for (let i = mainOpenBraceIdx; i < sanitized.length; i++) {
+      if (sanitized[i] === '{') depth++;
+      else if (sanitized[i] === '}') {
+        depth--;
+        if (depth === 0) {
+          mainCloseBraceIdx = i;
+          break;
+        }
+      }
+    }
+    if (mainCloseBraceIdx !== -1) {
+      const afterMain = sanitized.slice(mainCloseBraceIdx + 1);
+      // Check if afterMain contains a valid function definition: type name(...) { ... }
+      const hasFunctionAfter = /\b(void|float|vec2|vec3|vec4|int|bool)\s+[a-zA-Z0-9_]+\s*\([^)]*\)\s*\{/.test(
+        afterMain
+      );
+      if (!hasFunctionAfter) {
+        // Strip everything after void main() except a clean newline
+        sanitized = sanitized.slice(0, mainCloseBraceIdx + 1) + '\n';
+      }
+    }
+  } else {
+    // Fallback if void main wasn't parsed: strip non-function content after the last closing brace
+    const lastBraceIdx = sanitized.lastIndexOf('}');
+    if (lastBraceIdx !== -1) {
+      const afterBrace = sanitized.slice(lastBraceIdx + 1);
+      const hasFunctionAfter = /\b(void|float|vec2|vec3|vec4|int|bool)\s+[a-zA-Z0-9_]+\s*\([^)]*\)\s*\{/.test(
+        afterBrace
+      );
+      if (!hasFunctionAfter) {
+        sanitized = sanitized.slice(0, lastBraceIdx + 1) + '\n';
+      }
+    }
+  }
+
+  // 7. Fix colliding variable declarations from snippet insertions
+  // e.g. "float rays = sin(rayAngle..." when "float rays" is already declared earlier
+  sanitized = sanitized.replace(
+    /(float\s+)rays(\s*=\s*sin\(\s*(?:rayAngle|_rayAngle|_flareAngle)[\s\S]*?(?:col|color)\s*\+=\s*uAccentColor\s*\*\s*)rays(\b[\s\S]*?;)/g,
+    '$1_flareRays$2_flareRays$3'
+  );
+
+  // General check: if "float rays =" appears more than once, rename the subsequent declarations to prevent redefinition
+  const firstRaysIdx = sanitized.indexOf('float rays =');
+  if (firstRaysIdx !== -1) {
+    const secondRaysIdx = sanitized.indexOf('float rays =', firstRaysIdx + 12);
+    if (secondRaysIdx !== -1) {
+      const before = sanitized.slice(0, secondRaysIdx);
+      const after = sanitized.slice(secondRaysIdx).replace('float rays =', 'float _extraRays =');
+      const nextSemi = after.indexOf(';');
+      const nextNextSemi = after.indexOf(';', nextSemi + 1);
+      const windowEnd = nextNextSemi !== -1 ? nextNextSemi + 1 : nextSemi + 60;
+      const renamedScope = after.slice(0, windowEnd).replace(/\brays\b/g, '_extraRays');
+      sanitized = before + renamedScope + after.slice(windowEnd);
+    }
+  }
+
   return sanitized;
 }
 
@@ -320,7 +385,7 @@ export const SHADER_TEMPLATES: ShaderTemplateDefinition[] = [
             float starTwinkle = sin(time * 3.5 + starRand * 20.0) * 0.5 + 0.5;
             float starBright = (0.012 / max(starDist, 0.007)) * (starTwinkle * 0.65 + trebleSparkle * 0.8 + beatPulse * 0.5);
             vec3 starColor = mix(colCyan, colGold, fract(starRand * 7.7));
-            col += starColor * starBright * smoothstep(1.3, 0.2, r2d) * (0.6 / (1.0 + float(layer) * 0.5));
+            col += starColor * starBright * (1.0 - smoothstep(0.2, 1.3, r2d)) * (0.6 / (1.0 + float(layer) * 0.5));
           }
         }
 
@@ -453,7 +518,7 @@ export const SHADER_TEMPLATES: ShaderTemplateDefinition[] = [
         float rRing2 = 0.88 + bassSurge * 0.32 + beatPulse * 0.20;
         float distRing2 = abs(length(pMid3D.xz) - rRing2) + abs(pMid3D.y) * 1.8;
         float ring2Angle = atan(pMid3D.z, pMid3D.x);
-        float ring2Ticks = pow(abs(sin(ring2Angle * 48.0)), 12.0) * smoothstep(0.05, 0.0, distRing2);
+        float ring2Ticks = pow(abs(sin(ring2Angle * 48.0)), 12.0) * (1.0 - smoothstep(0.0, 0.05, distRing2));
         float ring2Line = exp(-distRing2 * 45.0);
         col += colCyan * ring2Line * (1.0 + beatPulse * 1.4 + bassSurge * 0.8);
         col += colWhite * ring2Ticks * (1.8 + beatPulse * 2.2);
@@ -480,7 +545,7 @@ export const SHADER_TEMPLATES: ShaderTemplateDefinition[] = [
         float rayAngle = atan(pMid3D.z, pMid3D.x) + PI;
         float barIdx = floor(rayAngle * (numBars / TWO_PI));
         float barFrac = fract(rayAngle * (numBars / TWO_PI)) - 0.5;
-        float barMask = smoothstep(0.40, 0.08, abs(barFrac));
+        float barMask = (1.0 - smoothstep(0.08, 0.40, abs(barFrac)));
 
         float barNoise = hash(vec2(barIdx, 13.37));
         float barHarmonic = sin(barIdx * 0.2) * 0.5 + 0.5;
@@ -495,7 +560,7 @@ export const SHADER_TEMPLATES: ShaderTemplateDefinition[] = [
 
         // 3D Disk falloff in Y
         float yDisk = exp(-abs(pMid3D.y) * 18.0);
-        float inRay = smoothstep(rayBase - 0.02, rayBase + 0.01, rRay) * smoothstep(rayTip + 0.02, rayTip, rRay) * barMask * yDisk;
+        float inRay = smoothstep(rayBase - 0.02, rayBase + 0.01, rRay) * (1.0 - smoothstep(rayTip, rayTip + 0.02, rRay)) * barMask * yDisk;
         float rayT = clamp((rRay - rayBase) / max(rayHeight, 0.001), 0.0, 1.0);
         vec3 rayCol = mix(colCyan, colViolet, rayT);
         col += rayCol * inRay * (1.4 + trebleSparkle * 1.2 + beatPulse * 0.8);
@@ -511,7 +576,7 @@ export const SHADER_TEMPLATES: ShaderTemplateDefinition[] = [
         // ----------------------------------------------------
         // Cylindrical 3D laser along Y axis (radius from Y axis: length(p.xz))
         float laserDist = length(pMid3D.xz);
-        float laserFalloff = smoothstep(2.2, 0.0, abs(pMid3D.y));
+        float laserFalloff = (1.0 - smoothstep(0.0, 2.2, abs(pMid3D.y)));
         float laserGlow = exp(-laserDist * 28.0) * laserFalloff * 0.8;
         float laserCore = exp(-laserDist * 160.0) * laserFalloff * 2.2;
         col += mix(colCyan, colViolet, abs(pMid3D.y) * 0.4) * laserGlow * (1.0 + beatPulse * 1.5);
@@ -519,7 +584,7 @@ export const SHADER_TEMPLATES: ShaderTemplateDefinition[] = [
 
         // Horizontal Celestial Meridian Beam
         float horizDist = length(vec2(pMid3D.y, pMid3D.z));
-        float horizFalloff = smoothstep(2.0, 0.0, abs(pMid3D.x));
+        float horizFalloff = (1.0 - smoothstep(0.0, 2.0, abs(pMid3D.x)));
         float horizGlow = exp(-horizDist * 32.0) * horizFalloff * 0.6;
         float horizCore = exp(-horizDist * 180.0) * horizFalloff * 1.8;
         col += mix(colGold, colCyan, abs(pMid3D.x) * 0.5) * horizGlow * (1.0 + bassSurge * 1.5);
@@ -543,7 +608,7 @@ export const SHADER_TEMPLATES: ShaderTemplateDefinition[] = [
         // ----------------------------------------------------
         // 9. VIGNETTE & INTENSITY MODULATION
         // ----------------------------------------------------
-        float edgeFade = smoothstep(1.35, 0.95, r2d);
+        float edgeFade = (1.0 - smoothstep(0.95, 1.35, r2d));
         col *= edgeFade;
 
         col *= uIntensity * (0.95 + uMotionIntensity * 0.35);
@@ -651,10 +716,10 @@ export const SHADER_TEMPLATES: ShaderTemplateDefinition[] = [
 
         // Center glowing energy core
         float coreRadius = 0.25 + uBass * 0.25 * uAudioReactivity + uBeat * 0.15;
-        float coreGlow = smoothstep(coreRadius, 0.0, r) * (1.2 + uBeat * 1.5);
+        float coreGlow = (1.0 - smoothstep(0.0, coreRadius, r)) * (1.2 + uBeat * 1.5);
 
         // Outer glow falloff
-        float vignette = smoothstep(1.4, 0.2, r);
+        float vignette = (1.0 - smoothstep(0.2, 1.4, r));
 
         // Assemble colors: Primary drives shockwaves, Secondary drives chromatic rings, Accent drives rays & beat flash
         float ringNorm = ringG * 0.5 + 0.5;
@@ -795,7 +860,7 @@ export const SHADER_TEMPLATES: ShaderTemplateDefinition[] = [
 
         // Smooth vignetted border
         float d = length(uv);
-        col *= smoothstep(1.3, 0.4, d) * uIntensity * uMotionIntensity;
+        col *= (1.0 - smoothstep(0.4, 1.3, d)) * uIntensity * uMotionIntensity;
 
         gl_FragColor = vec4(col, 1.0);
       }
@@ -916,9 +981,9 @@ export const SHADER_TEMPLATES: ShaderTemplateDefinition[] = [
 
         // Compute geometric polygon edges
         float shape = polygonSDF(p, 6.0, 0.35 + uBass * 0.25);
-        float edge = smoothstep(0.06, 0.0, abs(shape));
+        float edge = (1.0 - smoothstep(0.0, 0.06, abs(shape)));
         float innerShape = polygonSDF(p * 2.0, 8.0, 0.2 + uTreble * 0.3);
-        float innerEdge = smoothstep(0.04, 0.0, abs(innerShape));
+        float innerEdge = (1.0 - smoothstep(0.0, 0.04, abs(innerShape)));
 
         // Facet normal shading
         float diffuse = max(dot(vNormal, normalize(vec3(1.0, 1.5, 2.0))), 0.0);
@@ -1015,13 +1080,13 @@ export const SHADER_TEMPLATES: ShaderTemplateDefinition[] = [
         float wire = 1.0 - min(line, 1.0);
 
         // Horizon line glow
-        float horizon = smoothstep(0.05, 0.0, abs(uv.y - 0.75));
+        float horizon = (1.0 - smoothstep(0.0, 0.05, abs(uv.y - 0.75)));
 
         // Glowing retro sun on horizon
         vec2 sunPos = vec2(0.5, 0.78);
         float sunDist = length(uv - sunPos);
         float sunRadius = 0.18 + uBeat * 0.08 * uAudioReactivity;
-        float sun = smoothstep(sunRadius, sunRadius - 0.03, sunDist);
+        float sun = (1.0 - smoothstep(sunRadius - 0.03, sunRadius, sunDist));
         
         // Sun horizontal blinds
         float sunBlinds = step(0.3, fract(uv.y * 30.0));
@@ -1226,16 +1291,19 @@ export const SHADER_TEMPLATES: ShaderTemplateDefinition[] = [
         float doppler = uv.x / (r + 0.01);
         vec3 dopplerColor = mix(uSecondaryColor, uAccentColor, doppler * 0.5 + 0.5);
 
-        // Accretion disk glow
-        float disk = smoothstep(1.3, horizonRadius, r) * smoothstep(horizonRadius * 0.8, horizonRadius, r);
+        // Accretion disk glow with valid non-inverted bounds
+        float disk = (1.0 - smoothstep(horizonRadius, 1.3, r)) * smoothstep(horizonRadius * 0.8, horizonRadius, r);
 
         vec3 col = vec3(0.0);
         col += dopplerColor * arms * disk * 2.0;
         col += uAccentColor * photonRing;
         col += uPrimaryColor * disk * (0.5 + uTreble * 1.5);
 
-        // Pure black singularity inside event horizon
-        col *= smoothstep(horizonRadius * 0.7, horizonRadius * 0.95, r);
+        // Dynamic quantum relativistic core plasma instead of dead pitch-black void
+        float horizonFade = smoothstep(horizonRadius * 0.55, horizonRadius * 0.95, r);
+        vec3 corePlasma = mix(uPrimaryColor * 0.35, uSecondaryColor * 0.45, sin(spiral * 3.0 + uTime * 2.0) * 0.5 + 0.5);
+        corePlasma += uAccentColor * exp(-r * 8.0) * (0.8 + uBass * 1.6 + uBeat * 1.2);
+        col = mix(corePlasma, col, horizonFade);
 
         // Beat pulse corona flash
         col += uAccentColor * uBeat * 0.35;

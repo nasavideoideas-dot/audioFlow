@@ -22,6 +22,14 @@ export interface SceneRenderContext {
   waveform: Float32Array;
   currentTime: number;
   isPlaying: boolean;
+
+  // Tempo and Beat Synchronization
+  bpm?: number;
+  beatPhase?: number;
+  barPhase?: number;
+  tempoTime?: number;
+  tempoPulse?: number;
+  isDownbeat?: boolean;
 }
 
 export interface IVisualScene {

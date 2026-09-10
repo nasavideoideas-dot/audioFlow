@@ -7,6 +7,10 @@ export class NeonTunnelScene implements IVisualScene {
   private ringCount = 36;
   private ringSpacing = 1.4;
   private rings: THREE.LineLoop[] = [];
+  private sharedGeometry: THREE.BufferGeometry | null = null;
+  private primaryColor = new THREE.Color();
+  private secondaryColor = new THREE.Color();
+  private accentColor = new THREE.Color();
   private baseRingRadius = 2.8;
   private tunnelLength = 0;
   private zSpeed = 12.0;
@@ -27,7 +31,7 @@ export class NeonTunnelScene implements IVisualScene {
       else shape.lineTo(x, y);
     }
     const points = shape.getPoints();
-    const ringGeo = new THREE.BufferGeometry().setFromPoints(points);
+    this.sharedGeometry = new THREE.BufferGeometry().setFromPoints(points);
 
     for (let i = 0; i < this.ringCount; i++) {
       const mat = new THREE.LineBasicMaterial({
@@ -37,7 +41,7 @@ export class NeonTunnelScene implements IVisualScene {
         linewidth: 2,
       });
 
-      const line = new THREE.LineLoop(ringGeo, mat);
+      const line = new THREE.LineLoop(this.sharedGeometry, mat);
       line.position.z = -i * this.ringSpacing;
       this.rings.push(line);
       this.group.add(line);
@@ -62,9 +66,9 @@ export class NeonTunnelScene implements IVisualScene {
     // Mid and motion speed controls spiral rotation
     this.rotationAngle += (0.4 + mid * 1.5 * ctx.targets.rotation) * ctx.delta * motionSpeed;
 
-    const primaryColor = new THREE.Color(ctx.config.primaryColor);
-    const secondaryColor = new THREE.Color(ctx.config.secondaryColor);
-    const accentColor = new THREE.Color(ctx.config.accentColor);
+    this.primaryColor.set(ctx.config.primaryColor);
+    this.secondaryColor.set(ctx.config.secondaryColor);
+    this.accentColor.set(ctx.config.accentColor);
 
     for (let i = 0; i < this.ringCount; i++) {
       const ring = this.rings[i];
@@ -90,12 +94,12 @@ export class NeonTunnelScene implements IVisualScene {
       const mat = ring.material as THREE.LineBasicMaterial;
       const cycle = (Math.sin(zPos * 0.15 + this.currentZ * 0.05) + 1) * 0.5; // 0..1
       if (cycle < 0.5) {
-        mat.color.copy(primaryColor).lerp(secondaryColor, cycle * 2.0);
+        mat.color.copy(this.primaryColor).lerp(this.secondaryColor, cycle * 2.0);
       } else {
-        mat.color.copy(secondaryColor).lerp(accentColor, (cycle - 0.5) * 2.0);
+        mat.color.copy(this.secondaryColor).lerp(this.accentColor, (cycle - 0.5) * 2.0);
       }
       if (beat > 0.3 && dist < 6) {
-        mat.color.lerp(accentColor, beat * 0.6);
+        mat.color.lerp(this.accentColor, beat * 0.6);
       }
       mat.opacity = fade * (0.4 + treble * 0.5 * ctx.targets.glowIntensity + beat * 0.4 * ctx.targets.scalePulse);
     }
@@ -114,8 +118,11 @@ export class NeonTunnelScene implements IVisualScene {
   }
 
   public dispose() {
+    if (this.sharedGeometry) {
+      this.sharedGeometry.dispose();
+      this.sharedGeometry = null;
+    }
     for (const ring of this.rings) {
-      ring.geometry.dispose();
       (ring.material as THREE.Material).dispose();
       this.group.remove(ring);
     }

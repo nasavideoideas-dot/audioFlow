@@ -152,6 +152,9 @@ export class BlackHoleScene implements IVisualScene {
     const primaryCol = new THREE.Color(ctx.config.primaryColor);
     const secondaryCol = new THREE.Color(ctx.config.secondaryColor);
     const accentCol = new THREE.Color(ctx.config.accentColor);
+    const pR = primaryCol.r, pG = primaryCol.g, pB = primaryCol.b;
+    const sR = secondaryCol.r, sG = secondaryCol.g, sB = secondaryCol.b;
+    const aR = accentCol.r, aG = accentCol.g, aB = accentCol.b;
 
     for (let i = 0; i < this.particleCount; i++) {
       this.pAngles[i] += this.pSpeeds[i] * speedMult * ctx.delta;
@@ -167,15 +170,20 @@ export class BlackHoleScene implements IVisualScene {
       positions[i * 3 + 1] = y;
       positions[i * 3 + 2] = z;
 
-      // Color from inner primary to outer secondary, with accent pulse
+      // Color from inner primary to outer secondary, with accent pulse (direct float lerp - zero allocations)
       const t = Math.min(1.0, Math.max(0.0, (this.pRadii[i] - 1.6) / 4.2));
-      const col = primaryCol.clone().lerp(secondaryCol, t);
+      let rCol = pR + (sR - pR) * t;
+      let gCol = pG + (sG - pG) * t;
+      let bCol = pB + (sB - pB) * t;
       if (beat > 0.3 && t < 0.35) {
-        col.lerp(accentCol, beat * 0.7);
+        const beatLerp = beat * 0.7;
+        rCol += (aR - rCol) * beatLerp;
+        gCol += (aG - gCol) * beatLerp;
+        bCol += (aB - bCol) * beatLerp;
       }
-      colors[i * 3] = col.r;
-      colors[i * 3 + 1] = col.g;
-      colors[i * 3 + 2] = col.b;
+      colors[i * 3] = rCol;
+      colors[i * 3 + 1] = gCol;
+      colors[i * 3 + 2] = bCol;
     }
     this.particleGeo.attributes.position.needsUpdate = true;
     this.particleGeo.attributes.color.needsUpdate = true;

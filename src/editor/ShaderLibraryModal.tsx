@@ -156,8 +156,8 @@ export const ShaderLibraryModal: React.FC<ShaderLibraryModalProps> = ({
     if (isOpen) {
       const v = project.sceneConfig.shaderTemplate?.customGlslVertex || activeTemplateDef.vertexShader;
       const f = project.sceneConfig.shaderTemplate?.customGlslFragment || activeTemplateDef.fragmentShader;
-      setTempCustomVert(v);
-      setTempCustomFrag(f);
+      setTempCustomVert(sanitizeShaderGlsl(v));
+      setTempCustomFrag(sanitizeShaderGlsl(f));
       setCompileError(null);
       setApplyStatus('idle');
     }
@@ -1318,6 +1318,8 @@ export const ShaderLibraryModal: React.FC<ShaderLibraryModalProps> = ({
         vertex: tempCustomVert,
         fragment: tempCustomFrag,
       }}
+      audioSensitivities={project.audioSensitivities}
+      motionConfig={project.motionConfig}
     />
 
     {/* Delete Confirmation Modal Overlay */}

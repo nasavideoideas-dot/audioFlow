@@ -1,5 +1,5 @@
 import React, { useState, useRef } from 'react';
-import { Upload, Music, ArrowRight, Sparkles, Disc, Play } from 'lucide-react';
+import { Upload, Music, ArrowRight, Sparkles, Disc, Play, AlertCircle } from 'lucide-react';
 import { WorldId } from '../types';
 import { VISUAL_WORLDS } from '../scenes/sceneRegistry';
 import { DEMO_TRACKS } from '../audio/demoTracks';
@@ -19,7 +19,20 @@ export const LandingView: React.FC<LandingViewProps> = ({
 }) => {
   const [isDragging, setIsDragging] = useState(false);
   const [selectedWorld, setSelectedWorld] = useState<WorldId>('orbital');
+  const [uploadError, setUploadError] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  const processSelectedFile = (file: File) => {
+    // 150MB audio file size ceiling
+    const MAX_AUDIO_SIZE = 150 * 1024 * 1024;
+    if (file.size > MAX_AUDIO_SIZE) {
+      setUploadError('Audio file exceeds the 150MB limit to ensure smooth playback.');
+      setTimeout(() => setUploadError(null), 5000);
+      return;
+    }
+    setUploadError(null);
+    onAudioFileSelected(file);
+  };
 
   const handleDragOver = (e: React.DragEvent) => {
     e.preventDefault();
@@ -36,14 +49,14 @@ export const LandingView: React.FC<LandingViewProps> = ({
     setIsDragging(false);
     if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
       const file = e.dataTransfer.files[0];
-      onAudioFileSelected(file);
+      processSelectedFile(file);
     }
   };
 
   const handleFileInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     if (e.target.files && e.target.files.length > 0) {
       const file = e.target.files[0];
-      onAudioFileSelected(file);
+      processSelectedFile(file);
     }
   };
 
@@ -83,6 +96,17 @@ export const LandingView: React.FC<LandingViewProps> = ({
             Create cinematic audio-reactive visuals from any track.
           </p>
         </div>
+
+        {/* Upload Error Banner */}
+        {uploadError && (
+          <div
+            id="landing-upload-error"
+            className="w-full max-w-2xl px-4 py-3 bg-red-950/70 border border-red-500/40 rounded-xl flex items-center gap-3 text-xs text-red-200"
+          >
+            <AlertCircle size={16} className="text-red-400 shrink-0" />
+            <span>{uploadError}</span>
+          </div>
+        )}
 
         {/* Large Drag & Drop Audio Upload Area */}
         <div

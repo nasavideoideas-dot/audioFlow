@@ -37,11 +37,16 @@ export class OrbitalScene implements IVisualScene {
   private pSinNode: Float32Array = new Float32Array(0);
   private pSinRingInc: Float32Array = new Float32Array(0);
 
+  // Reusable Color objects to avoid garbage collection thrashing in 60fps loop
+  private tmpColor1 = new THREE.Color();
+  private tmpColor2 = new THREE.Color();
+  private tmpColorWhite = new THREE.Color(0xffffff);
+
   private time = 0;
 
   public init(renderer: THREE.WebGLRenderer, scene: THREE.Scene) {
-    // 1. Central Hero Planetary Core (smooth sphere so it never exhibits faceted polygon distortion)
-    const coreGeo = new THREE.SphereGeometry(0.8, 48, 48);
+    // 1. Central Hero Planetary Core
+    const coreGeo = new THREE.SphereGeometry(1.35, 64, 64);
     this.coreMaterial = new THREE.MeshStandardMaterial({
       color: 0x1e1b4b,
       roughness: 0.15,
@@ -52,8 +57,8 @@ export class OrbitalScene implements IVisualScene {
     this.coreMesh = new THREE.Mesh(coreGeo, this.coreMaterial);
     this.group.add(this.coreMesh);
 
-    // Inner wireframe lattice (framing shell with radius safely outside core to prevent facet clipping)
-    const wireGeo = new THREE.IcosahedronGeometry(0.92, 2);
+    // Inner wireframe lattice (framing celestial shell encasing the planetary core)
+    const wireGeo = new THREE.IcosahedronGeometry(1.52, 2);
     const wireMat = new THREE.MeshBasicMaterial({
       color: 0x818cf8,
       wireframe: true,
@@ -88,24 +93,24 @@ export class OrbitalScene implements IVisualScene {
     // A. Stratified Accretion Ring Particles (indices 0 .. ringCount - 1)
     for (let i = 0; i < this.ringCount; i++, idx++) {
       this.pTypes[idx] = 0;
-      // Resonant bands: inner (1.6 - 2.8), mid (3.0 - 4.5), outer (4.8 - 7.0)
+      // Resonant bands: inner (2.2 - 3.5), mid (3.8 - 5.5), outer (5.8 - 8.5)
       const tier = i % 3;
-      let r = 1.6;
+      let r = 2.2;
       if (tier === 0) {
-        r = 1.6 + Math.random() * 1.2; // inner ring safely outside the core
+        r = 2.2 + Math.random() * 1.3; // inner ring safely floating outside the core shell
       } else if (tier === 1) {
-        r = 3.0 + Math.random() * 1.5; // dense dynamic mid ring
+        r = 3.8 + Math.random() * 1.7; // dense dynamic mid ring
       } else {
-        r = 4.8 + Math.random() * 2.2; // grand outer ring
+        r = 5.8 + Math.random() * 2.7; // grand outer ring
       }
 
       this.pRadii[idx] = r;
       this.pAngles[idx] = Math.random() * Math.PI * 2;
       // Keplerian orbit speed: inner particles orbit faster
-      this.pSpeeds[idx] = (1.8 / Math.sqrt(r)) * (0.8 + Math.random() * 0.4);
+      this.pSpeeds[idx] = (2.2 / Math.sqrt(r)) * (0.8 + Math.random() * 0.4);
       this.pInclinations[idx] = (Math.random() - 0.5) * 0.12; // slight ring thickness
       this.pNodes[idx] = 0;
-      this.pYOffsets[idx] = (Math.random() - 0.5) * 0.25;
+      this.pYOffsets[idx] = (Math.random() - 0.5) * 0.28;
       this.pSinRingInc[idx] = Math.sin(this.pInclinations[idx]) * 0.2;
 
       positions[idx * 3] = Math.cos(this.pAngles[idx]) * r;
@@ -123,15 +128,15 @@ export class OrbitalScene implements IVisualScene {
     // Completely wraps the planet in 3D spherical space so particles surround the sphere in all directions
     for (let i = 0; i < this.haloCount; i++, idx++) {
       this.pTypes[idx] = 1;
-      // Radius surrounding the sphere closely and mid-distance (1.65 to 5.85)
-      const r = 1.65 + Math.pow(Math.random(), 0.7) * 4.2;
+      // Radius surrounding the sphere closely and mid-distance (2.2 to 6.5)
+      const r = 2.2 + Math.pow(Math.random(), 0.7) * 4.3;
       this.pRadii[idx] = r;
       this.pAngles[idx] = Math.random() * Math.PI * 2;
-      this.pSpeeds[idx] = (0.4 + Math.random() * 0.5) * (Math.random() > 0.4 ? 1 : -1);
+      this.pSpeeds[idx] = (0.5 + Math.random() * 0.6) * (Math.random() > 0.4 ? 1 : -1);
       // Random 3D inclination angles covering the entire sphere
       this.pInclinations[idx] = (Math.random() - 0.5) * Math.PI; // -90 deg to +90 deg
       this.pNodes[idx] = Math.random() * Math.PI * 2; // longitude of ascending node
-      this.pYOffsets[idx] = (Math.random() - 0.5) * 0.3;
+      this.pYOffsets[idx] = (Math.random() - 0.5) * 0.35;
 
       // Precompute static 3D orbital inclination and node trigonometry
       const inc = this.pInclinations[idx];
@@ -233,13 +238,14 @@ export class OrbitalScene implements IVisualScene {
     const treble = Number.isFinite(rawTreble) ? rawTreble : 0;
     const beat = Number.isFinite(rawBeat) ? rawBeat : 0;
 
-    // Core pulsing (controlled uniform scale maintaining spherical symmetry without distortion)
-    const coreScale = 1.0 + Math.min(0.35, beat * 0.18 * (Number.isFinite(scalePulse) ? scalePulse : 1.0) + bass * 0.12 * (Number.isFinite(deform) ? deform : 1.0));
+    // Core pulsing (dynamic responsive scale with audio kicks & bass breathing)
+    const coreScale = 1.0 + beat * 0.42 * Math.max(0.65, scalePulse) + bass * 0.28 * Math.max(0.65, deform);
     this.coreMesh.scale.set(coreScale, coreScale, coreScale);
     if (this.coreWire) {
-      this.coreWire.scale.set(coreScale, coreScale, coreScale);
-      this.coreWire.rotation.y += ctx.delta * 0.45 * (1 + mid * (Number.isFinite(rot) ? rot : 1.0));
-      this.coreWire.rotation.x += ctx.delta * 0.25;
+      const wireScale = coreScale * (1.06 + beat * 0.12 + bass * 0.08);
+      this.coreWire.scale.set(wireScale, wireScale, wireScale);
+      this.coreWire.rotation.y += ctx.delta * (0.4 + mid * 1.5 * Math.max(0.65, rot) + beat * 0.4);
+      this.coreWire.rotation.x += ctx.delta * 0.2;
     }
 
     // Update material colors & lighting response
@@ -255,50 +261,50 @@ export class OrbitalScene implements IVisualScene {
       if (isLit) {
         this.coreMaterial.emissive.set(ctx.config.accentColor);
         this.coreMaterial.emissiveIntensity =
-          0.15 + beat * 0.45 * (Number.isFinite(scalePulse) ? scalePulse : 1.0) + (ctx.effects?.glow ?? 0.5) * (Number.isFinite(glow) ? glow : 0.5) * 0.25;
+          0.2 + beat * 1.5 * Math.max(0.65, scalePulse) + (ctx.effects?.glow ?? 0.5) * Math.max(0.5, glow) * 0.5 + bass * 0.35;
       } else {
         this.coreMaterial.emissive.set(ctx.config.accentColor);
-        this.coreMaterial.emissiveIntensity = 0.08;
+        this.coreMaterial.emissiveIntensity = 0.12 + beat * 0.8;
       }
     }
 
     // Outer wireframe
     if (this.coreWire && this.coreWire.material) {
       const wireMat = this.coreWire.material as THREE.MeshBasicMaterial;
-      const secColor = new THREE.Color(ctx.config.secondaryColor);
+      const secColor = this.tmpColor1.set(ctx.config.secondaryColor);
       if (isLit && lighting?.keyColor) {
-        wireMat.color.copy(secColor).lerp(new THREE.Color(lighting.keyColor), 0.3);
-        wireMat.opacity = Math.min(0.85, 0.35 + (lighting.masterIntensity ?? 1.4) * 0.12);
+        wireMat.color.copy(secColor).lerp(this.tmpColor2.set(lighting.keyColor), 0.3);
+        wireMat.opacity = Math.min(0.85, 0.35 + beat * 0.3 + (lighting.masterIntensity ?? 1.4) * 0.12);
       } else {
         wireMat.color.copy(secColor);
-        wireMat.opacity = isLit ? 0.35 : 0.15;
+        wireMat.opacity = isLit ? 0.35 + beat * 0.3 : 0.2;
       }
     }
 
     // Particle material color & brightness
     if (this.particleMaterial) {
-      const primaryCol = new THREE.Color(ctx.config.primaryColor);
-      const accentCol = new THREE.Color(ctx.config.accentColor);
+      const primaryCol = this.tmpColor1.set(ctx.config.primaryColor);
+      const accentCol = this.tmpColor2.set(ctx.config.accentColor);
       // Blend particle color towards luminous white/accent so it remains bright and glowing
-      const brightWhite = new THREE.Color(0xffffff);
-      if (beat > 0.25) {
-        this.particleMaterial.color.copy(brightWhite).lerp(accentCol, beat * 0.35);
+      const brightWhite = this.tmpColorWhite;
+      if (beat > 0.2) {
+        this.particleMaterial.color.copy(brightWhite).lerp(accentCol, beat * 0.45);
       } else if (isLit && lighting?.keyColor) {
-        this.particleMaterial.color.copy(brightWhite).lerp(new THREE.Color(lighting.keyColor), 0.25);
+        this.particleMaterial.color.copy(brightWhite).lerp(accentCol.set(lighting.keyColor), 0.25);
       } else {
         this.particleMaterial.color.copy(brightWhite).lerp(primaryCol, 0.2);
       }
 
       // Responsive size pulse with audio beats
-      const baseSize = 0.22;
-      this.particleMaterial.size = baseSize * (1.0 + beat * 0.35 + (ctx.effects?.glow ?? 0.5) * 0.2);
+      const baseSize = 0.24;
+      this.particleMaterial.size = baseSize * (1.0 + beat * 0.65 + bass * 0.3 + (ctx.effects?.glow ?? 0.5) * 0.2);
     }
 
     // Update particles in real-time
     const positions = this.particleGeometry.attributes.position.array as Float32Array;
-    const speedMult = ((ctx.motion?.speed ?? 1.0) * 0.95 + ((Number.isFinite(pSpeed) ? pSpeed : 1.0) * 0.85 + mid * 0.6));
-    const radiusExpand = 1.0 + bass * 0.4 * (Number.isFinite(deform) ? deform : 1.0) + beat * 0.3 * (Number.isFinite(scalePulse) ? scalePulse : 1.0);
-    const turbulence = treble * 0.65 * (ctx.motion?.intensity ?? 1.0);
+    const speedMult = ((ctx.motion?.speed ?? 1.0) * 1.0 + (Math.max(0.65, pSpeed) * 0.9 + mid * 1.2));
+    const radiusExpand = 1.0 + bass * 0.45 * Math.max(0.65, deform) + beat * 0.35 * Math.max(0.65, scalePulse);
+    const turbulence = treble * 0.75 * (ctx.motion?.intensity ?? 1.0);
 
     for (let i = 0; i < this.totalParticles; i++) {
       this.pAngles[i] += this.pSpeeds[i] * speedMult * ctx.delta;
@@ -310,7 +316,7 @@ export class OrbitalScene implements IVisualScene {
         // Accretion Ring: orbits around Y with audio wave undulation
         const x = Math.cos(theta) * r;
         const z = Math.sin(theta) * r;
-        const wave = Math.sin(theta * 4 + this.time * 2.5) * (0.08 + turbulence * 0.3);
+        const wave = Math.sin(theta * 4 + this.time * 2.8) * (0.1 + turbulence * 0.4);
         const y = this.pYOffsets[i] + wave + this.pSinRingInc[i] * r;
 
         positions[i * 3] = x;
@@ -344,8 +350,8 @@ export class OrbitalScene implements IVisualScene {
   public getCameraHint() {
     return {
       fov: 48,
-      distance: 8.4,
-      elevation: 0.38, // ~22 degrees elevated view to clearly see the surrounding 3D halo and accretion rings
+      distance: 6.8,
+      elevation: 0.32, // ~18 degrees elevated view to clearly frame the hero planetary core and surrounding rings
       target: new THREE.Vector3(0, 0, 0),
     };
   }

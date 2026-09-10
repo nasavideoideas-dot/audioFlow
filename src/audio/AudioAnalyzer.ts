@@ -1,4 +1,5 @@
 import { AudioFeatures } from '../types';
+import { BeatDetector, BeatState } from './BeatDetector';
 
 export class AudioAnalyzer {
   private analyser: AnalyserNode;
@@ -15,14 +16,11 @@ export class AudioAnalyzer {
   private highMidSmooth = 0;
   private trebleSmooth = 0;
   private energySmooth = 0;
-  private beatPulse = 0;
   private prevSpectrum: Float32Array;
 
-  // Beat detection state
-  private beatCutoff = 0.25;
-  private beatDecayRate = 0.87;
-  private beatHoldFrames = 0;
-  private beatEnergyHistory: number[] = [];
+  // Beat & Tempo detection utility
+  public readonly beatDetector: BeatDetector;
+  private lastTime = 0;
 
   constructor(analyser: AnalyserNode) {
     this.analyser = analyser;
@@ -36,6 +34,15 @@ export class AudioAnalyzer {
     this.floatTimeData = new Float32Array(binCount);
     this.smoothedSpectrum = new Float32Array(binCount);
     this.prevSpectrum = new Float32Array(binCount);
+
+    this.beatDetector = new BeatDetector();
+  }
+
+  /**
+   * Seed the beat detector with a known tempo (e.g. from demo track info).
+   */
+  public setBpmHint(bpm: number, lock = false): void {
+    this.beatDetector.setBpmHint(bpm, lock);
   }
 
   public analyze(
@@ -50,16 +57,30 @@ export class AudioAnalyzer {
       smoothing: 0.82,
     }
   ): AudioFeatures {
+    let delta = currentTime - this.lastTime;
+    if (delta <= 0 || delta > 0.3) {
+      delta = 0.016;
+    }
+    this.lastTime = currentTime;
+
     if (!isPlaying) {
       // Gentle exponential decay when paused so scenes transition smoothly
       this.bassSmooth *= 0.9;
       this.midSmooth *= 0.9;
       this.trebleSmooth *= 0.9;
       this.energySmooth *= 0.9;
-      this.beatPulse *= 0.85;
       for (let i = 0; i < this.smoothedSpectrum.length; i++) {
         this.smoothedSpectrum[i] *= 0.9;
       }
+
+      const pausedBeatState = this.beatDetector.update(
+        currentTime,
+        delta,
+        false,
+        0,
+        0,
+        sensitivities.beatSensitivity
+      );
 
       return {
         bassValue: this.bassSmooth,
@@ -69,13 +90,20 @@ export class AudioAnalyzer {
         trebleValue: this.trebleSmooth,
         energyValue: this.energySmooth,
         peakEnergy: 0,
-        beatPulse: this.beatPulse,
+        beatPulse: pausedBeatState.beatPulse,
         onsetValue: 0,
         spectrum: this.smoothedSpectrum,
         waveform: this.floatTimeData,
         currentTime,
         duration,
         isPlaying,
+        bpm: pausedBeatState.bpm,
+        beatPhase: pausedBeatState.beatPhase,
+        barPhase: pausedBeatState.barPhase,
+        tempoTime: pausedBeatState.tempoTime,
+        tempoPulse: pausedBeatState.tempoPulse,
+        isDownbeat: false,
+        beatConfidence: pausedBeatState.beatConfidence,
       };
     }
 
@@ -165,42 +193,16 @@ export class AudioAnalyzer {
     this.trebleSmooth += (rawTreble - this.trebleSmooth) * (rawTreble > this.trebleSmooth ? attackAlpha : releaseAlpha);
     this.energySmooth += (rawRms - this.energySmooth) * (rawRms > this.energySmooth ? attackAlpha : releaseAlpha);
 
-    // Adaptive Beat detection algorithm with dynamic rolling window threshold
+    // Musical Beat Detection & Tempo Synchronization Utility
     const instantFlux = spectralFlux / Math.max(1, binCount);
-    const instantBeatScore = (rawBass * 0.70 + instantFlux * 4.8 + rawRms * 0.35) * sensitivities.beatSensitivity;
-
-    // Track rolling energy history (~40 frames ~ 0.65 seconds)
-    this.beatEnergyHistory.push(instantBeatScore);
-    if (this.beatEnergyHistory.length > 40) {
-      this.beatEnergyHistory.shift();
-    }
-    let sumHistory = 0;
-    for (let i = 0; i < this.beatEnergyHistory.length; i++) {
-      sumHistory += this.beatEnergyHistory[i];
-    }
-    const avgBeatScore = sumHistory / Math.max(1, this.beatEnergyHistory.length);
-
-    // Dynamic variance calculation
-    let varSum = 0;
-    for (let i = 0; i < this.beatEnergyHistory.length; i++) {
-      const diff = this.beatEnergyHistory[i] - avgBeatScore;
-      varSum += diff * diff;
-    }
-    const stdDev = Math.sqrt(varSum / Math.max(1, this.beatEnergyHistory.length));
-    const dynamicThreshold = Math.max(0.14, avgBeatScore * 1.22 + stdDev * 0.35);
-
-    if (this.beatHoldFrames > 0) {
-      this.beatHoldFrames--;
-    } else if (instantBeatScore > dynamicThreshold && instantBeatScore > this.bassSmooth * 0.88) {
-      this.beatPulse = Math.min(2.0, 1.0 * Math.max(0.6, sensitivities.beatSensitivity));
-      this.beatHoldFrames = 4; // prevent double trigger on same transient
-    }
-
-    // Snappy musical exponential decay
-    this.beatPulse *= this.beatDecayRate;
-    if (this.beatPulse < 0.015) {
-      this.beatPulse = 0;
-    }
+    const beatState = this.beatDetector.update(
+      currentTime,
+      delta,
+      isPlaying,
+      rawBass,
+      instantFlux,
+      sensitivities.beatSensitivity
+    );
 
     const normOnset = Math.min(1.0, instantFlux * 9.0);
 
@@ -212,13 +214,20 @@ export class AudioAnalyzer {
       trebleValue: Math.min(2.5, Math.max(0, this.trebleSmooth)),
       energyValue: Math.min(2.5, Math.max(0, this.energySmooth * 2.2)),
       peakEnergy: Math.min(1.0, peak),
-      beatPulse: Math.min(2.5, Math.max(0, this.beatPulse)),
+      beatPulse: Math.min(2.5, Math.max(0, beatState.beatPulse)),
       onsetValue: normOnset,
       spectrum: this.smoothedSpectrum,
       waveform: this.floatTimeData,
       currentTime,
       duration,
       isPlaying,
+      bpm: beatState.bpm,
+      beatPhase: beatState.beatPhase,
+      barPhase: beatState.barPhase,
+      tempoTime: beatState.tempoTime,
+      tempoPulse: beatState.tempoPulse,
+      isDownbeat: beatState.isDownbeat,
+      beatConfidence: beatState.beatConfidence,
     };
   }
 
@@ -229,7 +238,7 @@ export class AudioAnalyzer {
     this.highMidSmooth = 0;
     this.trebleSmooth = 0;
     this.energySmooth = 0;
-    this.beatPulse = 0;
+    this.beatDetector.reset();
     this.smoothedSpectrum.fill(0);
     this.prevSpectrum.fill(0);
   }

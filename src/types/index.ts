@@ -51,6 +51,15 @@ export interface AudioFeatures {
   currentTime: number;
   duration: number;
   isPlaying: boolean;
+
+  // Tempo & Beat Synchronization
+  bpm?: number;            // Track tempo in beats-per-minute (e.g. 128.0)
+  beatPhase?: number;      // 0..1 sawtooth phase within the current beat
+  barPhase?: number;       // 0..1 sawtooth phase within the 4-beat bar
+  tempoTime?: number;      // Continuous tempo-quantized animation time
+  tempoPulse?: number;     // 0..1 musical decay envelope synchronized to tempo
+  isDownbeat?: boolean;    // True on the 1st beat of each 4-beat measure
+  beatConfidence?: number; // 0..1 confidence in tempo lock
 }
 
 export interface ThreePointLightingConfig {

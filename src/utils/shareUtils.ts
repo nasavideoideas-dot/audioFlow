@@ -1,4 +1,5 @@
 import { Project, ShaderTemplateConfig } from '../types';
+import { sanitizeShaderGlsl } from '../shaders/shaderTemplates';
 
 /**
  * Downloads a text content as a file to user's disk
@@ -184,7 +185,17 @@ export function parseShareableUrlHash(): SharedWorldPayload | null {
     const raw = hash.split('world=')[1];
     if (!raw) return null;
     const json = decodeURIComponent(atob(raw));
-    return JSON.parse(json) as SharedWorldPayload;
+    const parsed = JSON.parse(json) as SharedWorldPayload;
+    if (parsed && typeof parsed === 'object') {
+      if (typeof parsed.customGlslFragment === 'string') {
+        parsed.customGlslFragment = sanitizeShaderGlsl(parsed.customGlslFragment);
+      }
+      if (typeof parsed.customGlslVertex === 'string') {
+        parsed.customGlslVertex = sanitizeShaderGlsl(parsed.customGlslVertex);
+      }
+      return parsed;
+    }
+    return null;
   } catch (err) {
     console.warn('Failed to parse world from URL hash:', err);
     return null;

@@ -1,4 +1,5 @@
 import { AudioFeatures } from '../types';
+import { BeatDetector } from './BeatDetector';
 
 export interface PrecomputedAudioFrame {
   time: number;
@@ -8,11 +9,16 @@ export interface PrecomputedAudioFrame {
   energy: number;
   beat: number;
   onset: number;
+  beatPhase: number;
+  barPhase: number;
+  tempoTime: number;
+  tempoPulse: number;
 }
 
 export interface OfflineAnalysisResult {
   duration: number;
   sampleRate: number;
+  bpm: number;
   waveformData: Float32Array; // 1000 points for UI timeline
   frames: PrecomputedAudioFrame[]; // sampled at e.g. 60 fps
   getFeaturesAtTime(time: number): AudioFeatures;
@@ -20,12 +26,20 @@ export interface OfflineAnalysisResult {
 
 export function analyzeAudioBufferDeterministically(
   buffer: AudioBuffer,
-  fps = 60
+  fps = 60,
+  knownBpm?: number
 ): OfflineAnalysisResult {
   const duration = buffer.duration;
   const channelData = buffer.getChannelData(0); // primary channel
   const sampleRate = buffer.sampleRate;
   const totalSamples = channelData.length;
+
+  const bpm = (knownBpm && knownBpm > 40 && knownBpm < 240)
+    ? knownBpm
+    : BeatDetector.detectBpmFromBuffer(buffer);
+
+  const beatPeriod = 60 / Math.max(40, bpm);
+  const barPeriod = beatPeriod * 4;
 
   // 1. Generate Waveform Overview for Timeline (1000 points)
   const waveformBins = 1000;
@@ -106,14 +120,24 @@ export function analyzeAudioBufferDeterministically(
     beatPulse *= 0.91;
     beatCutoff = Math.max(0.35, beatCutoff * 0.985);
 
+    // Tempo and phase calculation
+    const beatPhase = (time % beatPeriod) / beatPeriod;
+    const barPhase = (time % barPeriod) / barPeriod;
+    const tempoTime = time * (bpm / 60);
+    const tempoPulse = Math.exp(-beatPhase * 6.5);
+
     frames[f] = {
       time,
       bass: Math.min(1, Math.max(0, bassSmooth)),
       mid: Math.min(1, Math.max(0, midSmooth)),
       treble: Math.min(1, Math.max(0, trebleSmooth)),
       energy: Math.min(1, Math.max(0, energySmooth)),
-      beat: Math.min(1, Math.max(0, beatPulse)),
+      beat: Math.min(1, Math.max(tempoPulse * 0.7, beatPulse)),
       onset: Math.min(1, rawTreble * 0.8),
+      beatPhase,
+      barPhase,
+      tempoTime,
+      tempoPulse,
     };
   }
 
@@ -123,6 +147,7 @@ export function analyzeAudioBufferDeterministically(
   return {
     duration,
     sampleRate,
+    bpm,
     waveformData,
     frames,
     getFeaturesAtTime(time: number): AudioFeatures {
@@ -145,6 +170,13 @@ export function analyzeAudioBufferDeterministically(
         currentTime: clampedTime,
         duration,
         isPlaying: true,
+        bpm,
+        beatPhase: frame.beatPhase,
+        barPhase: frame.barPhase,
+        tempoTime: frame.tempoTime,
+        tempoPulse: frame.tempoPulse,
+        isDownbeat: frame.barPhase < 0.05,
+        beatConfidence: 0.95,
       };
     },
   };
