@@ -27,7 +27,33 @@ const SENSITIVE_GLOBALS = [
   'parent',
   'top',
   'opener',
+  'importScripts',
+  'WebAssembly',
+  'cookieStore',
+  'BroadcastChannel',
+  'EventSource',
 ];
+
+/**
+ * Checks for obvious prototype-chain escape exploits commonly used to break
+ * function sandboxing in browser runtimes.
+ */
+function checkForSandboxEscapePatterns(code: string): void {
+  // Disallow direct eval calls, Function constructor invocations, and prototype tampering
+  const escapePatterns = [
+    /\beval\s*\(/i,
+    /\bFunction\s*\(/i,
+    /\bconstructor\s*(\[\s*['"`]constructor['"`]\s*\]|\.\s*constructor)/i,
+    /__proto__/i,
+    /\bObject\s*\.\s*setPrototypeOf\b/i,
+  ];
+
+  for (const pattern of escapePatterns) {
+    if (pattern.test(code)) {
+      throw new Error('Script contains restricted property or constructor access pattern.');
+    }
+  }
+}
 
 /**
  * Compiles a user-authored Three.js procedural world script within a hardened sandbox.
@@ -44,16 +70,19 @@ export function compileSafeProgrammaticScript(
     throw new Error('Script cannot be empty.');
   }
 
-  // Prepend strict mode to avoid leaky `this` context resolving to window/global
+  // 1. Static security check for sandbox escape vectors
+  checkForSandboxEscapePatterns(code);
+
+  // 2. Prepend strict mode to avoid leaky `this` context resolving to window/global
   const wrappedCode = `"use strict";\n${code}`;
   const sandboxArgs = ['THREE', ...SENSITIVE_GLOBALS, wrappedCode];
 
   // Dynamic constructor with shadowed parameters
   const factory = new Function(...sandboxArgs);
 
-  // Pass THREE and undefined for all masked sensitive browser globals
+  // Pass THREE and undefined for all masked sensitive browser globals, binding `this` to frozen empty object
   const maskedValues = new Array(SENSITIVE_GLOBALS.length).fill(undefined);
-  const instance = factory(THREE, ...maskedValues);
+  const instance = factory.call(Object.freeze({}), THREE, ...maskedValues);
 
   if (!instance || typeof instance !== 'object') {
     throw new Error('Script must return an object with init and update functions.');
@@ -67,7 +96,40 @@ export function compileSafeProgrammaticScript(
     throw new Error('Script must define an update(ctx, THREE) function.');
   }
 
-  return instance as ProgrammaticWorldScriptInstance;
+  // Wrap methods with error protection so a script runtime error won't crash the main rendering loop
+  const safeInstance: ProgrammaticWorldScriptInstance = {
+    init: (group, renderer, scene, threeModule) => {
+      try {
+        instance.init(group, renderer, scene, threeModule);
+      } catch (err) {
+        console.error('Procedural world init error:', err);
+      }
+    },
+    update: (ctx, threeModule) => {
+      try {
+        instance.update(ctx, threeModule);
+      } catch (err) {
+        console.error('Procedural world update error:', err);
+      }
+    },
+    dispose: typeof instance.dispose === 'function' ? () => {
+      try {
+        instance.dispose?.();
+      } catch (err) {
+        console.error('Procedural world dispose error:', err);
+      }
+    } : undefined,
+    getCameraHint: typeof instance.getCameraHint === 'function' ? () => {
+      try {
+        return instance.getCameraHint?.();
+      } catch (err) {
+        console.error('Procedural world getCameraHint error:', err);
+        return undefined;
+      }
+    } : undefined,
+  };
+
+  return safeInstance;
 }
 
 /**

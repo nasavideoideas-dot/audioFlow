@@ -3,6 +3,7 @@ import { Upload, Music, ArrowRight, Sparkles, Disc, Play, AlertCircle } from 'lu
 import { WorldId } from '../types';
 import { VISUAL_WORLDS } from '../scenes/sceneRegistry';
 import { DEMO_TRACKS } from '../audio/demoTracks';
+import { validateAudioFile } from '../utils/audioValidator';
 
 interface LandingViewProps {
   onAudioFileSelected: (file: File) => void;
@@ -22,11 +23,10 @@ export const LandingView: React.FC<LandingViewProps> = ({
   const [uploadError, setUploadError] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
-  const processSelectedFile = (file: File) => {
-    // 150MB audio file size ceiling
-    const MAX_AUDIO_SIZE = 150 * 1024 * 1024;
-    if (file.size > MAX_AUDIO_SIZE) {
-      setUploadError('Audio file exceeds the 150MB limit to ensure smooth playback.');
+  const processSelectedFile = async (file: File) => {
+    const validation = await validateAudioFile(file);
+    if (!validation.valid) {
+      setUploadError(validation.error || 'Invalid audio file.');
       setTimeout(() => setUploadError(null), 5000);
       return;
     }

@@ -26,6 +26,7 @@ import { Globe, Upload, Tv, Smartphone, Square, Maximize2, RotateCcw, RefreshCw,
 import { SceneManager } from '../renderer/SceneManager';
 import { VISUAL_WORLDS, findWorldMetadata, getDefaultCameraHint } from '../scenes/sceneRegistry';
 import { TextOverlay } from './TextOverlay';
+import { validateAudioFile } from '../utils/audioValidator';
 
 interface EditorViewProps {
   initialWorldId?: WorldId;
@@ -473,10 +474,10 @@ export const EditorView: React.FC<EditorViewProps> = ({
 
   // Audio Upload & Switching Handlers
   const handleLoadAudioFile = async (file: File) => {
-    // 150MB audio file size ceiling to protect against browser tab memory exhaustion
-    const MAX_AUDIO_SIZE = 150 * 1024 * 1024;
-    if (file.size > MAX_AUDIO_SIZE) {
-      setAudioNotification('Audio file exceeds the 150MB limit to prevent browser memory exhaustion.');
+    // Validate file size and audio header signatures
+    const validation = await validateAudioFile(file);
+    if (!validation.valid) {
+      setAudioNotification(validation.error || 'Invalid audio file.');
       setTimeout(() => setAudioNotification(null), 6000);
       return;
     }
