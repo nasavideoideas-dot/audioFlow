@@ -308,18 +308,20 @@ export class AudioEngine {
   }
 
   /**
+   * Prepares the offline analysis cache with specific sensitivities
+   */
+  public prepareOfflineAnalysis(sensitivities?: AudioSensitivities): void {
+    if (this.offlineResult && sensitivities) {
+      this.offlineResult.prepareSensitivities(sensitivities);
+    }
+  }
+
+  /**
    * Returns deterministic audio features at an exact simulation timestamp
    */
   public getFeaturesAtTime(simTime: number, sensitivities?: AudioSensitivities): AudioFeatures {
     if (this.offlineResult) {
-      const base = this.offlineResult.getFeaturesAtTime(simTime);
-      if (sensitivities) {
-        base.bassValue *= sensitivities.bassSensitivity;
-        base.midValue *= sensitivities.midSensitivity;
-        base.trebleValue *= sensitivities.trebleSensitivity;
-        base.beatPulse *= sensitivities.beatSensitivity;
-      }
-      return base;
+      return this.offlineResult.getFeaturesAtTime(simTime, sensitivities);
     }
     return this.getFeatures(sensitivities);
   }
@@ -339,17 +341,7 @@ export class AudioEngine {
 
     // Fallback offline or blank
     if (this.offlineResult) {
-      const base = this.offlineResult.getFeaturesAtTime(curTime);
-      if (sensitivities) {
-        base.bassValue *= sensitivities.bassSensitivity;
-        base.lowMidValue *= (sensitivities.bassSensitivity + sensitivities.midSensitivity) * 0.5;
-        base.midValue *= sensitivities.midSensitivity;
-        base.highMidValue *= (sensitivities.midSensitivity + sensitivities.trebleSensitivity) * 0.5;
-        base.trebleValue *= sensitivities.trebleSensitivity;
-        base.beatPulse *= sensitivities.beatSensitivity;
-        base.energyValue *= (sensitivities.bassSensitivity * 0.5 + sensitivities.midSensitivity * 0.3 + sensitivities.trebleSensitivity * 0.2);
-      }
-      return base;
+      return this.offlineResult.getFeaturesAtTime(curTime, sensitivities);
     }
 
     return {

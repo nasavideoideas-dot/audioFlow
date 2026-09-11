@@ -321,6 +321,14 @@ export const EditorView: React.FC<EditorViewProps> = ({
     let lastBeatPulse = 0;
 
     const loop = (time: number) => {
+      // Suspend background loop completely during export modal or background occlusion
+      const isPaused = isModalActiveRef.current || isExportModalOpen || (typeof document !== 'undefined' && document.hidden);
+      if (isPaused) {
+        lastTime = time;
+        animationFrameIdRef.current = requestAnimationFrame(loop);
+        return;
+      }
+
       const delta = Math.min((time - lastTime) / 1000, 0.1);
       lastTime = time;
       elapsed += delta;
@@ -348,8 +356,7 @@ export const EditorView: React.FC<EditorViewProps> = ({
       const targets = mappingEngineRef.current.evaluate(features);
 
       // Render Three.js frame only when scene is visible and not occluded by modal
-      const isPaused = isModalActiveRef.current || isExportModalOpen || (typeof document !== 'undefined' && document.hidden);
-      if (!isPaused && sceneManagerRef.current && !sceneManagerRef.current.isContextLost) {
+      if (sceneManagerRef.current && !sceneManagerRef.current.isContextLost) {
         sceneManagerRef.current.render(
           features,
           targets,
@@ -1023,7 +1030,10 @@ export const EditorView: React.FC<EditorViewProps> = ({
         getExportAudioStream={async () => {
           return await audioEngine.getExportAudioStream();
         }}
+        getAudioBuffer={() => audioEngine.getAudioBuffer()}
         onPrepareExportResolution={(width, height) => {
+          const currentProject = projectRef.current;
+          audioEngine.prepareOfflineAnalysis(currentProject.audioSensitivities);
           sceneManagerRef.current?.setExportResolution(width, height);
         }}
         onResetPreviewResolution={() => {
@@ -1034,7 +1044,7 @@ export const EditorView: React.FC<EditorViewProps> = ({
         }}
         getBeatPulse={() => currentBeatPulse}
         onRenderOfflineFrame={async (simTime, delta) => {
-          if (!sceneManagerRef.current) return;
+          if (!sceneManagerRef.current) return null;
           const currentProject = projectRef.current;
           const features = audioEngine.getFeaturesAtTime(simTime, currentProject.audioSensitivities);
           const targets = mappingEngineRef.current.evaluate(features);
@@ -1047,6 +1057,7 @@ export const EditorView: React.FC<EditorViewProps> = ({
             currentProject.motionConfig,
             currentProject.effectsConfig
           );
+          return features;
         }}
       />
 

@@ -26,10 +26,11 @@ interface ExportModalProps {
   onPlayAudioForExport: () => Promise<void> | void;
   onStopAudioForExport: () => void;
   getExportAudioStream: () => Promise<MediaStream | null> | MediaStream | null;
+  getAudioBuffer?: () => AudioBuffer | null;
   onPrepareExportResolution: (width: number, height: number) => void;
   onResetPreviewResolution: () => void;
   getBeatPulse?: () => number;
-  onRenderOfflineFrame?: (time: number, delta: number) => Promise<void> | void;
+  onRenderOfflineFrame?: (time: number, delta: number) => Promise<any> | any;
 }
 
 export const ExportModal: React.FC<ExportModalProps> = ({
@@ -41,6 +42,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
   onPlayAudioForExport,
   onStopAudioForExport,
   getExportAudioStream,
+  getAudioBuffer,
   onPrepareExportResolution,
   onResetPreviewResolution,
   getBeatPulse,
@@ -68,15 +70,29 @@ export const ExportModal: React.FC<ExportModalProps> = ({
     setIsDone(false);
     setDownloadUrl(null);
 
+    const isOffline = (project.exportConfig.exportMode || 'realtime') === 'offline-deterministic';
+    const canUseWebCodecs =
+      typeof window !== 'undefined' &&
+      typeof (window as any).VideoEncoder !== 'undefined' &&
+      isOffline;
+
     // 1. Lock the WebGL renderer buffer to exact target resolution (1080p / 1440p / 4K)
     onPrepareExportResolution(width, height);
 
-    // 2. Start audio playback from time 0 for synchronized audio recording
-    await onPlayAudioForExport();
+    // 2. Start audio playback ONLY if real-time recording is needed
+    if (!canUseWebCodecs) {
+      await onPlayAudioForExport();
+    }
 
-    // 3. Obtain the live audio track stream from Web Audio API
-    const audioStream = await getExportAudioStream();
+    // 3. Obtain the audio stream track safely from Web Audio API
+    let audioStream: MediaStream | null = null;
+    try {
+      audioStream = await getExportAudioStream();
+    } catch (err) {
+      console.warn('Could not acquire export audio stream:', err);
+    }
 
+    const audioBuffer = getAudioBuffer ? getAudioBuffer() : null;
     const duration = currentDuration;
     const fps = project.exportConfig.fps || 30;
 
@@ -90,6 +106,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
         format: project.exportConfig.format,
         exportMode: project.exportConfig.exportMode || 'realtime',
         audioStream,
+        audioBuffer,
         textConfig: project.textConfig,
         getBeatPulse,
         renderOfflineFrame: onRenderOfflineFrame,

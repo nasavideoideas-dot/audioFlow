@@ -67,6 +67,7 @@ export class SceneManager {
   private orbitAngle = 0;
   private targetCameraPos = new THREE.Vector3(0, 0, 7);
   private cameraLookTarget = new THREE.Vector3(0, 0, 0);
+  private snapCameraNextFrame = false;
 
   // Cinematic Camera Director Mode State
   private directorShotIndex = 0;
@@ -587,9 +588,25 @@ export class SceneManager {
     }
   }
 
+  public resetExportState(): void {
+    this.directorShotIndex = 0;
+    this.directorLastCutTime = -10.0;
+    this.directorCurrentAngleX = 0;
+    this.directorCurrentAngleY = 0.2;
+    this.directorZoomMultiplier = 1.0;
+    this.directorRollAngle = 0;
+    this.directorTargetRoll = 0;
+    this.directorBeatCount = 0;
+    this.directorPrevBeat = false;
+    this.orbitAngle = 0;
+    this.snapCameraNextFrame = true;
+    this.camera.rotation.set(0, 0, 0);
+  }
+
   public setExportResolution(width: number, height: number): void {
     if (this.isContextLost || !this.renderer || !this.composer) return;
     this.isExporting = true;
+    this.resetExportState();
     this.camera.aspect = width / height;
     this.camera.updateProjectionMatrix();
     // Use pixel ratio 1 so width and height correspond exactly to the buffer pixel resolution
@@ -792,7 +809,12 @@ export class SceneManager {
       this.camera.fov += (targetFov - this.camera.fov) * 0.15;
       this.camera.updateProjectionMatrix();
 
-      this.camera.position.lerp(this.targetCameraPos, 0.12);
+      if (this.snapCameraNextFrame) {
+        this.camera.position.copy(this.targetCameraPos);
+        this.snapCameraNextFrame = false;
+      } else {
+        this.camera.position.lerp(this.targetCameraPos, 0.12);
+      }
       this.camera.lookAt(this.cameraLookTarget);
       this.camera.rotation.z = this.directorRollAngle;
     } else {
@@ -827,7 +849,12 @@ export class SceneManager {
       this.camera.updateProjectionMatrix();
 
       // Smooth camera damping
-      this.camera.position.lerp(this.targetCameraPos, 0.15);
+      if (this.snapCameraNextFrame) {
+        this.camera.position.copy(this.targetCameraPos);
+        this.snapCameraNextFrame = false;
+      } else {
+        this.camera.position.lerp(this.targetCameraPos, 0.15);
+      }
       this.camera.lookAt(this.cameraLookTarget);
       this.camera.rotation.z = 0;
     }
