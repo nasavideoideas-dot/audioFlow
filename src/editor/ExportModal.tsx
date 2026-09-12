@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   X,
   Download,
@@ -27,7 +27,7 @@ interface ExportModalProps {
   onStopAudioForExport: () => void;
   getExportAudioStream: () => Promise<MediaStream | null> | MediaStream | null;
   getAudioBuffer?: () => AudioBuffer | null;
-  onPrepareExportResolution: (width: number, height: number) => void;
+  onPrepareExportResolution: (width: number, height: number, isOffline?: boolean) => void;
   onResetPreviewResolution: () => void;
   getBeatPulse?: () => number;
   onRenderOfflineFrame?: (time: number, delta: number) => Promise<any> | any;
@@ -54,6 +54,24 @@ export const ExportModal: React.FC<ExportModalProps> = ({
   const [downloadUrl, setDownloadUrl] = useState<string | null>(null);
   const [remotionJsonCopied, setRemotionJsonCopied] = useState(false);
 
+  // Dispatch modal-active event so real-time preview animation loop is suspended
+  useEffect(() => {
+    if (isOpen) {
+      window.dispatchEvent(
+        new CustomEvent('audioflow:modal-active', { detail: { open: true } })
+      );
+    } else {
+      window.dispatchEvent(
+        new CustomEvent('audioflow:modal-active', { detail: { open: false } })
+      );
+    }
+    return () => {
+      window.dispatchEvent(
+        new CustomEvent('audioflow:modal-active', { detail: { open: false } })
+      );
+    };
+  }, [isOpen]);
+
   if (!isOpen) return null;
 
   const currentDuration = project.exportConfig.durationSec || Math.round(project.audioDuration || 30);
@@ -77,7 +95,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
       isOffline;
 
     // 1. Lock the WebGL renderer buffer to exact target resolution (1080p / 1440p / 4K)
-    onPrepareExportResolution(width, height);
+    onPrepareExportResolution(width, height, isOffline);
 
     // 2. Start audio playback ONLY if real-time recording is needed
     if (!canUseWebCodecs) {
@@ -290,7 +308,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
                 <video
                   src={downloadUrl}
                   controls
-                  autoPlay
+                  preload="metadata"
                   loop
                   playsInline
                   className="w-full h-full object-contain"

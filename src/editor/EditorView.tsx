@@ -126,6 +126,13 @@ export const EditorView: React.FC<EditorViewProps> = ({
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [allProjects, setAllProjects] = useState<Project[]>([]);
 
+  // Stale-closure safe refs for modals and export pipelines
+  const isExportModalOpenRef = useRef(isExportModalOpen);
+  isExportModalOpenRef.current = isExportModalOpen;
+  const isOfflineRenderingRef = useRef(false);
+  const isRealtimeExportingRef = useRef(false);
+  const isModalActiveRef = useRef(false);
+
   // Push history snapshot for undo/redo
   const pushHistory = useCallback((proj: Project) => {
     setHistory((prev) => {
@@ -280,7 +287,6 @@ export const EditorView: React.FC<EditorViewProps> = ({
       }
     };
 
-    const isModalActiveRef = { current: false };
     const onModalActive = (e: Event) => {
       const customEvent = e as CustomEvent<{ open: boolean }>;
       isModalActiveRef.current = !!customEvent.detail?.open;
@@ -321,8 +327,11 @@ export const EditorView: React.FC<EditorViewProps> = ({
     let lastBeatPulse = 0;
 
     const loop = (time: number) => {
-      // Suspend background loop completely during export modal or background occlusion
-      const isPaused = isModalActiveRef.current || isExportModalOpen || (typeof document !== 'undefined' && document.hidden);
+      // Suspend background loop completely during offline export rendering, modal occlusion, or background visibility loss
+      const isPaused =
+        isOfflineRenderingRef.current ||
+        (!isRealtimeExportingRef.current && (isModalActiveRef.current || isExportModalOpenRef.current)) ||
+        (typeof document !== 'undefined' && document.hidden);
       if (isPaused) {
         lastTime = time;
         animationFrameIdRef.current = requestAnimationFrame(loop);
@@ -1031,12 +1040,21 @@ export const EditorView: React.FC<EditorViewProps> = ({
           return await audioEngine.getExportAudioStream();
         }}
         getAudioBuffer={() => audioEngine.getAudioBuffer()}
-        onPrepareExportResolution={(width, height) => {
+        onPrepareExportResolution={(width, height, isOffline) => {
+          if (isOffline) {
+            isOfflineRenderingRef.current = true;
+            isRealtimeExportingRef.current = false;
+          } else {
+            isOfflineRenderingRef.current = false;
+            isRealtimeExportingRef.current = true;
+          }
           const currentProject = projectRef.current;
           audioEngine.prepareOfflineAnalysis(currentProject.audioSensitivities);
           sceneManagerRef.current?.setExportResolution(width, height);
         }}
         onResetPreviewResolution={() => {
+          isOfflineRenderingRef.current = false;
+          isRealtimeExportingRef.current = false;
           const container = canvasRef.current?.parentElement;
           const w = container ? container.clientWidth : 1280;
           const h = container ? container.clientHeight : 720;

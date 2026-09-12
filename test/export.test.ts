@@ -399,4 +399,67 @@ describe('Video & Audio Export Pipeline Tests', () => {
       assert.strictEqual(allowedModes.length, 2);
     });
   });
+
+  describe('Preview Loop & Offline Render Pause Logic', () => {
+    // Helper replicating the exact pause calculation in EditorView.tsx
+    const calculateIsPaused = (state: {
+      isOfflineRendering: boolean;
+      isRealtimeExporting: boolean;
+      isModalActive: boolean;
+      isExportModalOpen: boolean;
+      documentHidden: boolean;
+    }) => {
+      return (
+        state.isOfflineRendering ||
+        (!state.isRealtimeExporting && (state.isModalActive || state.isExportModalOpen)) ||
+        state.documentHidden
+      );
+    };
+
+    it('should suspend preview RAF loop during offline-deterministic rendering even if modal open state is stale', () => {
+      // Regardless of modal state or tab visibility, isOfflineRendering MUST suspend the loop
+      const paused = calculateIsPaused({
+        isOfflineRendering: true,
+        isRealtimeExporting: false,
+        isModalActive: false, // simulated prior bug where event wasn't sent
+        isExportModalOpen: false, // simulated stale closure
+        documentHidden: false, // tab visible
+      });
+      assert.strictEqual(paused, true, 'Preview loop must be suspended during offline rendering');
+    });
+
+    it('should suspend preview RAF loop when ExportModal is open and audioflow:modal-active is true', () => {
+      const paused = calculateIsPaused({
+        isOfflineRendering: false,
+        isRealtimeExporting: false,
+        isModalActive: true,
+        isExportModalOpen: true,
+        documentHidden: false,
+      });
+      assert.strictEqual(paused, true, 'Preview loop must be paused while modal is open');
+    });
+
+    it('should allow preview RAF loop to render during real-time playback export mode', () => {
+      // In real-time mode, the canvas MUST be rendered by the RAF loop to feed MediaRecorder
+      const paused = calculateIsPaused({
+        isOfflineRendering: false,
+        isRealtimeExporting: true,
+        isModalActive: true,
+        isExportModalOpen: true,
+        documentHidden: false,
+      });
+      assert.strictEqual(paused, false, 'Preview loop must run during real-time export mode');
+    });
+
+    it('should resume normal preview playback when export finishes and modal closes', () => {
+      const paused = calculateIsPaused({
+        isOfflineRendering: false,
+        isRealtimeExporting: false,
+        isModalActive: false,
+        isExportModalOpen: false,
+        documentHidden: false,
+      });
+      assert.strictEqual(paused, false, 'Preview loop must resume when modal is closed');
+    });
+  });
 });

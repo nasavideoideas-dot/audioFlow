@@ -719,19 +719,31 @@ export class VideoExporter {
         height,
         bitrate: videoBitrate,
         framerate: fps,
-        hardwareAcceleration: 'no-preference',
+        hardwareAcceleration: 'prefer-hardware',
       });
-    } catch (cfgErr) {
-      console.warn('VideoEncoder.configure with primary codec failed, trying fallback:', cfgErr);
-      chosenVideoCodec = isWebm ? 'vp8' : 'avc1.42001f';
-      this.activeVideoEncoder.configure({
-        codec: chosenVideoCodec,
-        width,
-        height,
-        bitrate: videoBitrate,
-        framerate: fps,
-        hardwareAcceleration: 'no-preference',
-      });
+    } catch (hwErr) {
+      console.info('prefer-hardware not supported, falling back to no-preference:', hwErr);
+      try {
+        this.activeVideoEncoder.configure({
+          codec: chosenVideoCodec,
+          width,
+          height,
+          bitrate: videoBitrate,
+          framerate: fps,
+          hardwareAcceleration: 'no-preference',
+        });
+      } catch (cfgErr) {
+        console.warn('VideoEncoder.configure with primary codec failed, trying fallback codec:', cfgErr);
+        chosenVideoCodec = isWebm ? 'vp8' : 'avc1.42001f';
+        this.activeVideoEncoder.configure({
+          codec: chosenVideoCodec,
+          width,
+          height,
+          bitrate: videoBitrate,
+          framerate: fps,
+          hardwareAcceleration: 'no-preference',
+        });
+      }
     }
 
     // 7. Setup text compositing canvas if text overlays are configured
@@ -834,11 +846,33 @@ export class VideoExporter {
         videoFrame.close();
       }
 
-      // Flow control backpressure: keep queue bounded to avoid GPU memory exhaustion
-      if (this.activeVideoEncoder.encodeQueueSize > 5) {
-        while (this.activeVideoEncoder && this.activeVideoEncoder.encodeQueueSize > 2 && this.isRecording) {
-          await new Promise((r) => setTimeout(r, 6));
-        }
+      // Flow control backpressure: keep hardware encoder pipelined without memory exhaustion
+      if (this.activeVideoEncoder && this.activeVideoEncoder.encodeQueueSize > 24) {
+        await new Promise<void>((resolve) => {
+          const encoder = this.activeVideoEncoder;
+          if (!encoder || encoder.encodeQueueSize <= 12 || !this.isRecording) {
+            return resolve();
+          }
+          let timer: any = null;
+          const onDequeue = () => {
+            if (!encoder || encoder.encodeQueueSize <= 12 || !this.isRecording) {
+              if (encoder && 'removeEventListener' in encoder) {
+                encoder.removeEventListener('dequeue', onDequeue);
+              }
+              if (timer) clearTimeout(timer);
+              resolve();
+            }
+          };
+          if ('addEventListener' in encoder) {
+            encoder.addEventListener('dequeue', onDequeue);
+          }
+          timer = setTimeout(() => {
+            if (encoder && 'removeEventListener' in encoder) {
+              encoder.removeEventListener('dequeue', onDequeue);
+            }
+            resolve();
+          }, 15);
+        });
       }
 
       const progress = Math.min(99, Math.round((f / totalFrames) * 100));
@@ -867,11 +901,10 @@ export class VideoExporter {
         });
       }
 
-      // Event-loop yield to keep UI responsive
-      if (f % 2 === 0) {
-        await new Promise<void>((resolve) => {
-          requestAnimationFrame(() => setTimeout(resolve, 0));
-        });
+      // Micro-yield to macrotask queue every 10 frames so DOM & cancel controls stay responsive,
+      // without throttling to monitor refresh rate (60Hz) or background tab throttling (1Hz).
+      if (f % 10 === 0) {
+        await new Promise<void>((resolve) => setTimeout(resolve, 0));
       }
     }
 
