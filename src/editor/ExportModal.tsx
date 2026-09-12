@@ -386,7 +386,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
                   </span>
                 </label>
                 <div className="grid grid-cols-2 gap-2">
-                  <button
+                  {/* <button
                     type="button"
                     onClick={() => onUpdateExportConfig({ exportMode: 'offline-deterministic' })}
                     className={`p-2.5 rounded-xl border text-left transition cursor-pointer flex flex-col gap-1 ${
@@ -407,7 +407,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
                     <span className="text-[10px] text-neutral-400 leading-tight">
                       Exact delta rendering; bypasses GPU real-time load for zero dropped frames.
                     </span>
-                  </button>
+                  </button> */}
 
                   <button
                     type="button"
@@ -593,7 +593,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
                   <span>Start High-Definition Video Render ({width}×{height} • With Audio)</span>
                 </button>
 
-                <button
+                {/* <button
                   id="btn-download-remotion-config"
                   onClick={handleDownloadRemotionConfig}
                   className="w-full py-2.5 rounded-xl bg-[#141822] border border-[#232a3a] text-neutral-300 hover:text-white hover:border-neutral-500 transition flex items-center justify-center gap-2 cursor-pointer"
@@ -604,13 +604,8 @@ export const ExportModal: React.FC<ExportModalProps> = ({
                       ? 'Remotion Config Downloaded!'
                       : 'Export Remotion Composition JSON (Deterministic)'}
                   </span>
-                </button>
+                </button> */}
               </div>
-
-              <p className="text-[10px] text-neutral-500 text-center leading-relaxed">
-                Renders deterministic audio-reactive frames synchronized with Web Audio frequency features.
-                Exports locally in-browser with zero watermark or server limits.
-              </p>
             </div>
           )}
         </div>
