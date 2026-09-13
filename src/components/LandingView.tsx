@@ -4,6 +4,7 @@ import { WorldId } from '../types';
 import { VISUAL_WORLDS } from '../scenes/sceneRegistry';
 import { DEMO_TRACKS } from '../audio/demoTracks';
 import { validateAudioFile } from '../utils/audioValidator';
+import { Link } from '../site/router';
 
 interface LandingViewProps {
   onAudioFileSelected: (file: File) => void;
@@ -68,9 +69,7 @@ export const LandingView: React.FC<LandingViewProps> = ({
       {/* Top Header */}
       <header className="h-20 px-8 flex items-center justify-between border-b border-[#141822]">
         <div className="flex items-center gap-2.5">
-          <div className="w-7 h-7 rounded bg-gradient-to-tr from-sky-400 to-indigo-500 flex items-center justify-center shadow">
-            <span className="font-mono text-xs font-bold text-black">AF</span>
-          </div>
+            <img src="/icon-192.png" alt="AudioFlow Logo" className="w-10 h-10" />
           <span className="font-display font-bold text-sm tracking-widest uppercase">
             AUDIOFLOW
           </span>
@@ -168,7 +167,9 @@ export const LandingView: React.FC<LandingViewProps> = ({
             <h2 className="text-xs uppercase font-mono tracking-widest text-neutral-400 font-semibold">
               Visual Worlds Collection
             </h2>
-            <span className="text-[11px] text-neutral-500">10 Reusable Shader & Motion Scenes</span>
+            <span className="text-[11px] text-neutral-500">
+              {VISUAL_WORLDS.length} Reusable Shader & Motion Scenes
+            </span>
           </div>
 
           <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
@@ -207,8 +208,14 @@ export const LandingView: React.FC<LandingViewProps> = ({
       </main>
 
       {/* Footer */}
-      <footer className="h-16 px-8 border-t border-[#141822] flex items-center justify-between text-xs text-neutral-500">
+      <footer className="px-8 py-5 border-t border-[#141822] flex flex-col md:flex-row items-center justify-between gap-4 text-xs text-neutral-500">
         <div>AUDIOFLOW • Open-Source Motion Design Engine</div>
+        <nav className="flex items-center gap-5 flex-wrap justify-center">
+          <Link to="/about" className="hover:text-neutral-300 transition">About</Link>
+          <Link to="/docs" className="hover:text-neutral-300 transition">Documentation</Link>
+          <Link to="/contact" className="hover:text-neutral-300 transition">Contact</Link>
+          <Link to="/terms" className="hover:text-neutral-300 transition">Terms</Link>
+        </nav>
         <div className="font-mono text-[11px]">Three.js • Web Audio API • WebGL Shaders</div>
       </footer>
     </div>

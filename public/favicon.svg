@@ -1,0 +1,64 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" role="img" aria-label="AudioFlow">
+  <title>AudioFlow</title>
+  <defs>
+    <!-- Dark navy body, lit very slightly from the top-left like the source icon. -->
+    <linearGradient id="bg" x1="0" y1="0" x2="0.55" y2="1">
+      <stop offset="0" stop-color="#141b33"/>
+      <stop offset="0.55" stop-color="#0b1022"/>
+      <stop offset="1" stop-color="#070a16"/>
+    </linearGradient>
+
+    <!-- Cyan -> blue -> violet -> magenta, swept left to right across the artwork. -->
+    <linearGradient id="wave" x1="0.1" y1="0.3" x2="0.9" y2="0.75">
+      <stop offset="0" stop-color="#22d3ee"/>
+      <stop offset="0.25" stop-color="#38bdf8"/>
+      <stop offset="0.5" stop-color="#4f7bf7"/>
+      <stop offset="0.75" stop-color="#8b5cf6"/>
+      <stop offset="1" stop-color="#d946ef"/>
+    </linearGradient>
+
+    <!-- Left bars sit in the cyan/blue end of the sweep. -->
+    <linearGradient id="barL" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#38bdf8"/>
+      <stop offset="1" stop-color="#2f8ef0"/>
+    </linearGradient>
+
+    <!-- Right bars sit in the violet/magenta end. -->
+    <linearGradient id="barR" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#e252f5"/>
+      <stop offset="1" stop-color="#a855f7"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Squircle body. r=116 at 512 matches the iOS-style rounding of the source. -->
+  <rect width="512" height="512" rx="116" ry="116" fill="url(#bg)"/>
+
+  <!-- Equalizer bars, behind the waveform, short-tall / tall-short mirrored pairs. -->
+  <rect x="94"  y="240" width="26" height="62"  rx="13" fill="url(#barL)"/>
+  <rect x="136" y="200" width="26" height="108" rx="13" fill="url(#barL)"/>
+  <rect x="386" y="212" width="26" height="120" rx="13" fill="url(#barR)"/>
+  <rect x="428" y="256" width="26" height="62"  rx="13" fill="url(#barR)"/>
+
+  <!--
+    The waveform ribbon. Drawn as a closed outline rather than a stroked path so the
+    band can taper: it is thick through the climb and the peak, then narrows as it
+    falls away to the right, matching the source art. The upper edge runs left to
+    right; the lower edge returns right to left.
+  -->
+  <path fill="url(#wave)" d="
+    M 104 336
+    C 122 300, 158 296, 178 330
+    C 196 360, 212 356, 224 322
+    C 248 252, 260 176, 294 146
+    C 322 121, 356 132, 372 172
+    C 392 220, 398 288, 412 320
+    C 424 348, 442 350, 456 330
+    C 462 356, 452 386, 428 392
+    C 400 398, 378 372, 364 330
+    C 346 276, 340 208, 322 186
+    C 310 171, 296 178, 286 202
+    C 262 258, 250 356, 214 390
+    C 186 416, 144 408, 122 378
+    C 112 364, 106 350, 104 336
+    Z"/>
+</svg>

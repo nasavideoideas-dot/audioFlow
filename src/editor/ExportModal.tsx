@@ -15,6 +15,11 @@ import {
 } from 'lucide-react';
 import { ExportConfig, Project } from '../types';
 import { ExportProgress, VideoExporter, getExportDimensions } from '../export/VideoExporter';
+import {
+  SELECTABLE_RESOLUTIONS,
+  isFpsAllowed,
+  maxFpsForResolution,
+} from '../export/exportConstraints';
 import { generateRemotionConfig } from '../remotion/remotionConfig';
 
 interface ExportModalProps {
@@ -474,8 +479,8 @@ export const ExportModal: React.FC<ExportModalProps> = ({
                     Native Buffer: {width}×{height}
                   </span>
                 </label>
-                <div className="grid grid-cols-3 gap-2">
-                  {(['1080p', '1440p', '4K'] as const).map((res) => (
+                <div className="grid grid-cols-2 gap-2">
+                  {SELECTABLE_RESOLUTIONS.map((res) => (
                     <button
                       key={res}
                       onClick={() => onUpdateExportConfig({ resolution: res })}
@@ -487,7 +492,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
                     >
                       <span className="text-xs font-semibold">{res}</span>
                       <span className="text-[9px] font-mono text-neutral-400">
-                        {res === '1080p' ? 'Full HD' : res === '1440p' ? '2K QHD' : '4K UHD'}
+                        {res === '1080p' ? 'Full HD' : '2K QHD'}
                       </span>
                     </button>
                   ))}
@@ -499,20 +504,36 @@ export const ExportModal: React.FC<ExportModalProps> = ({
                 <div>
                   <label className="text-neutral-400 block mb-1">Frame Rate</label>
                   <div className="grid grid-cols-2 gap-1.5">
-                    {([30, 60] as const).map((fps) => (
-                      <button
-                        key={fps}
-                        onClick={() => onUpdateExportConfig({ fps })}
-                        className={`py-1.5 rounded-lg border text-center font-medium transition cursor-pointer ${
-                          project.exportConfig.fps === fps
-                            ? 'bg-sky-950/60 border-sky-400 text-sky-200'
-                            : 'bg-[#151922] border-[#222838] text-neutral-400 hover:border-neutral-600'
-                        }`}
-                      >
-                        {fps} FPS
-                      </button>
-                    ))}
+                    {([30, 60] as const).map((fps) => {
+                      const allowed = isFpsAllowed(project.exportConfig.resolution, fps);
+                      return (
+                        <button
+                          key={fps}
+                          disabled={!allowed}
+                          title={
+                            allowed
+                              ? undefined
+                              : `${fps} FPS is unavailable at ${project.exportConfig.resolution} — frames would be dropped and the visuals would drift off the beat.`
+                          }
+                          onClick={() => onUpdateExportConfig({ fps })}
+                          className={`py-1.5 rounded-lg border text-center font-medium transition ${
+                            !allowed
+                              ? 'bg-[#101319] border-[#1c2130] text-neutral-600 cursor-not-allowed'
+                              : project.exportConfig.fps === fps
+                              ? 'bg-sky-950/60 border-sky-400 text-sky-200 cursor-pointer'
+                              : 'bg-[#151922] border-[#222838] text-neutral-400 hover:border-neutral-600 cursor-pointer'
+                          }`}
+                        >
+                          {fps} FPS
+                        </button>
+                      );
+                    })}
                   </div>
+                  {maxFpsForResolution(project.exportConfig.resolution) < 60 && (
+                    <p className="text-[9px] text-neutral-500 mt-1 leading-snug">
+                      60 FPS is limited to 1080p to keep motion locked to the beat.
+                    </p>
+                  )}
                 </div>
 
                 <div>

@@ -46,6 +46,11 @@ import {
 import { VISUAL_WORLDS, getDefaultCameraHint } from '../scenes/sceneRegistry';
 import { getAllShaderTemplates, ShaderTemplateDefinition } from '../shaders/shaderTemplates';
 import { getExportDimensions } from '../export/VideoExporter';
+import {
+  SELECTABLE_RESOLUTIONS,
+  isFpsAllowed,
+  maxFpsForResolution,
+} from '../export/exportConstraints';
 import { DEMO_TRACKS } from '../audio/demoTracks';
 import {
   saveCustomShaderTemplate,
@@ -2428,8 +2433,8 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = React.memo(({
                       {width} × {height}
                     </span>
                   </div>
-                  <div className="grid grid-cols-3 gap-1.5">
-                    {(['1080p', '1440p', '4K'] as const).map((res) => (
+                  <div className="grid grid-cols-2 gap-1.5">
+                    {SELECTABLE_RESOLUTIONS.map((res) => (
                       <button
                         key={res}
                         onClick={() => onUpdateExport({ resolution: res })}
@@ -2448,20 +2453,36 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = React.memo(({
                 <div>
                   <label className="text-neutral-400 block mb-1.5">Frame Rate (FPS)</label>
                   <div className="grid grid-cols-3 gap-1.5">
-                    {([24, 30, 60] as const).map((fps) => (
-                      <button
-                        key={fps}
-                        onClick={() => onUpdateExport({ fps })}
-                        className={`py-2 rounded-lg border text-center font-medium transition cursor-pointer ${
-                          exportConfig.fps === fps
-                            ? 'bg-sky-950/60 border-sky-400 text-sky-200'
-                            : 'bg-[#181b24] border-[#252c3b] text-neutral-400 hover:border-neutral-600'
-                        }`}
-                      >
-                        {fps} FPS
-                      </button>
-                    ))}
+                    {([24, 30, 60] as const).map((fps) => {
+                      const allowed = isFpsAllowed(exportConfig.resolution, fps);
+                      return (
+                        <button
+                          key={fps}
+                          disabled={!allowed}
+                          title={
+                            allowed
+                              ? undefined
+                              : `${fps} FPS is unavailable at ${exportConfig.resolution} — frames would be dropped and the visuals would drift off the beat.`
+                          }
+                          onClick={() => onUpdateExport({ fps })}
+                          className={`py-2 rounded-lg border text-center font-medium transition ${
+                            !allowed
+                              ? 'bg-[#12151c] border-[#1e2430] text-neutral-600 cursor-not-allowed'
+                              : exportConfig.fps === fps
+                              ? 'bg-sky-950/60 border-sky-400 text-sky-200 cursor-pointer'
+                              : 'bg-[#181b24] border-[#252c3b] text-neutral-400 hover:border-neutral-600 cursor-pointer'
+                          }`}
+                        >
+                          {fps} FPS
+                        </button>
+                      );
+                    })}
                   </div>
+                  {maxFpsForResolution(exportConfig.resolution) < 60 && (
+                    <p className="text-[9px] text-neutral-500 mt-1 leading-snug">
+                      60 FPS is limited to 1080p to keep motion locked to the beat.
+                    </p>
+                  )}
                 </div>
 
                 <div>

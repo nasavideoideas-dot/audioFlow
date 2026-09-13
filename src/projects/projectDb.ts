@@ -8,8 +8,9 @@ import {
 import { DEFAULT_MAPPINGS } from '../mappings/MappingEngine';
 import { PRESETS } from '../presets/presetsData';
 import { sanitizeShaderGlsl } from '../shaders/shaderTemplates';
+import { coerceExportConfig } from '../export/exportConstraints';
 
-function sanitizeProjectShaders(project: Project): Project {
+function normalizeLoadedProject(project: Project): Project {
   if (project?.sceneConfig?.shaderTemplate?.customGlslVertex) {
     project.sceneConfig.shaderTemplate.customGlslVertex = sanitizeShaderGlsl(
       project.sceneConfig.shaderTemplate.customGlslVertex
@@ -19,6 +20,11 @@ function sanitizeProjectShaders(project: Project): Project {
     project.sceneConfig.shaderTemplate.customGlslFragment = sanitizeShaderGlsl(
       project.sceneConfig.shaderTemplate.customGlslFragment
     );
+  }
+  // Projects saved before the resolution/fps limits existed can hold a combination the picker
+  // no longer offers, which would leave no option highlighted.
+  if (project?.exportConfig) {
+    project.exportConfig = coerceExportConfig(project.exportConfig);
   }
   return project;
 }
@@ -156,7 +162,7 @@ class ProjectDatabase {
           const list = (req.result as Project[]) || [];
           // Sort most recent first
           list.sort((a, b) => b.updatedAt - a.updatedAt);
-          resolve(list.map(sanitizeProjectShaders));
+          resolve(list.map(normalizeLoadedProject));
         };
         req.onerror = () => reject(req.error);
       });
@@ -172,7 +178,7 @@ class ProjectDatabase {
         const tx = db.transaction(STORE_PROJECTS, 'readonly');
         const store = tx.objectStore(STORE_PROJECTS);
         const req = store.get(id);
-        req.onsuccess = () => resolve(req.result ? sanitizeProjectShaders(req.result) : null);
+        req.onsuccess = () => resolve(req.result ? normalizeLoadedProject(req.result) : null);
         req.onerror = () => reject(req.error);
       });
     } catch {
@@ -181,7 +187,7 @@ class ProjectDatabase {
   }
 
   public async saveProject(project: Project): Promise<void> {
-    sanitizeProjectShaders(project);
+    normalizeLoadedProject(project);
     project.updatedAt = Date.now();
     try {
       const db = await this.getDB();

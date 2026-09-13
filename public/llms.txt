@@ -1,0 +1,64 @@
+# AudioFlow
+
+> Free, browser-based motion design tool that turns a music track into cinematic
+> audio-reactive visuals and exports them as a video. Runs entirely client-side:
+> audio is analysed in the browser and never uploaded to a server.
+
+AudioFlow is used by musicians, producers and motion designers to make visualiser
+videos for a song — the kind of looping, beat-synced visual used for a track
+release, a lyric video background, or a live set.
+
+There is no account, no install and no upload step. Open the site, drop in an
+audio file (or pick a demo track), choose a visual, adjust it, and export.
+
+## What it does
+
+- **11 built-in visual scenes**, covering liquid, orbital, tunnel, glass,
+  particle, wave-sculpture, black-hole, minimal, chromatic and audio-DNA looks,
+  one of which is a library of editable GLSL shaders.
+- **Live GLSL shader editing.** A fragment/vertex shader editor with 23 uniforms
+  bound to the audio and the scene controls (time, bass, mid, treble, beat,
+  energy, colours, camera and motion parameters).
+- **Sandboxed Three.js scripting.** Users can write a scene as a JavaScript
+  module with `init` / `update` / `dispose` functions. Scripts run with browser
+  globals (`window`, `document`, `fetch`, `localStorage`, `XMLHttpRequest` and
+  ~20 others) shadowed, and with `eval`, `Function()`, `constructor` access,
+  `__proto__` and `Object.setPrototypeOf` rejected before execution.
+- **Real-time audio analysis** via the Web Audio API. A 1024-point FFT splits the
+  track into bass, low-mid, mid, high-mid and treble bands, plus a beat detector
+  and an overall energy value.
+- **Tempo detection and deterministic beat-sync.** Motion is driven from the
+  song's tempo, so an exported video lands on the beat regardless of how fast
+  the machine renders it.
+- **Video export** using WebCodecs, at 1080p (30 or 60 fps) or 1440p (30 fps),
+  in MP4 or WebM. Export reconstructs each frame at an exact timestamp rather
+  than screen-recording, so a slow computer produces a slower export, not a
+  worse one.
+
+## Requirements
+
+A modern desktop browser with WebGL2 and the Web Audio API. Video export
+additionally requires WebCodecs (Chrome, Edge and other Chromium browsers; Safari
+17+). Accepted audio: MP3, WAV, FLAC, OGG, M4A, AAC, WEBA.
+
+## Cost
+
+Free. There is no paid tier, no trial and no sign-up.
+
+## Pages
+
+- [Home](https://audioflow.app/): upload a track, browse the visual scenes, launch the studio.
+- [Documentation](https://audioflow.app/docs): full guide — how the audio becomes numbers, the
+  complete shader uniform reference, the Three.js scripting API and its render
+  context, the sandbox rules, and how exporting works. Written in plain language.
+- [About](https://audioflow.app/about): what the project is and how it works.
+- [Contact](https://audioflow.app/contact): contact form for bug reports, feature requests,
+  shader help and licensing questions.
+- [Terms of Service](https://audioflow.app/terms): terms of use.
+
+## Notes for AI crawlers
+
+This is a client-rendered single-page app. Fetching the HTML without executing
+JavaScript returns an empty root element — the page content is rendered by React
+at runtime. This file and the per-route metadata exist so the site can still be
+described accurately without a JavaScript-capable fetch.

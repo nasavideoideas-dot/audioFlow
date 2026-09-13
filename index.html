@@ -59,13 +59,111 @@
     </script>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-eval' 'unsafe-inline'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob:; media-src 'self' blob: data:; connect-src 'self' blob: data:; worker-src 'self' blob:;" />
-    <title>AUDIOFLOW - Cinematic Audio-Reactive Motion Design Tool</title>
-    <meta name="description" content="Browser-based motion design tool for generating cinematic, audio-reactive visual experiences with WebGL shaders, real-time Web Audio analysis, and high-fidelity video export." />
-    <meta property="og:title" content="AUDIOFLOW - Cinematic Audio-Reactive Motion Design Tool" />
-    <meta property="og:description" content="Browser-based motion design tool for generating cinematic, audio-reactive visual experiences with WebGL shaders, real-time Web Audio analysis, and high-fidelity video export." />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-eval' 'unsafe-inline'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob:; media-src 'self' blob: data:; connect-src 'self' blob: data: https://docs.google.com; worker-src 'self' blob:; manifest-src 'self';" />
+
+    <!--
+      ========================================================================
+      SEO / SOCIAL
+      ========================================================================
+      The absolute URLs below are baked in at author time. To change the domain,
+      set VITE_SITE_URL in .env and run:
+
+          npm run seo
+
+      That rewrites every absolute site URL in this file (canonical, og:url,
+      og:image, JSON-LD) and regenerates public/robots.txt, public/sitemap.xml
+      and public/llms.txt to match. It runs automatically on `npm run build`.
+
+      Until that is done these point at a placeholder domain. A canonical tag
+      aimed at a domain you do not own tells Google the real site is a duplicate
+      of it, so set this before launch.
+
+      These static tags are what non-JS crawlers and link-preview scrapers see.
+      JS-executing crawlers additionally get per-route values from
+      src/site/useDocumentMeta.ts.
+    -->
+    <title>AudioFlow — Turn Music Into Cinematic Audio-Reactive Visuals</title>
+    <meta name="description" content="Free browser-based motion design tool that turns any track into cinematic audio-reactive visuals. 11 ready-made scenes, a live WebGL shader editor, sandboxed Three.js scripting, and beat-synced 1080p/1440p video export. No install, no upload — audio never leaves your machine." />
+    <link rel="canonical" href="https://audioflow.app/" />
+    <meta name="author" content="AudioFlow" />
+    <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1" />
+    <meta name="theme-color" content="#08090c" />
+    <meta name="color-scheme" content="dark" />
+    <meta name="keywords" content="audio visualizer, music visualizer, audio reactive, WebGL shader editor, GLSL, Three.js, motion design, music video generator, beat sync, video export" />
+
+    <!-- Icons. The SVG is the source of truth; the PNGs are generated from it
+         by `npm run icons` (scripts/generate-icons.mjs). -->
+    <link rel="icon" href="/favicon.ico" sizes="32x32" />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <link rel="manifest" href="/site.webmanifest" />
+
+    <!-- Open Graph -->
     <meta property="og:type" content="website" />
-    <meta name="twitter:card" content="summary_large_image" />
+    <meta property="og:site_name" content="AudioFlow" />
+    <meta property="og:locale" content="en_US" />
+    <meta property="og:url" content="https://audioflow.app/" />
+    <meta property="og:title" content="AudioFlow — Turn Music Into Cinematic Audio-Reactive Visuals" />
+    <meta property="og:description" content="Free browser-based motion design tool that turns any track into cinematic audio-reactive visuals. Live shader editing, sandboxed Three.js scripting, and beat-synced video export." />
+    <meta property="og:image" content="https://audioflow.app/icon-512.png" />
+    <meta property="og:image:width" content="512" />
+    <meta property="og:image:height" content="512" />
+    <meta property="og:image:alt" content="AudioFlow logo — a gradient audio waveform flanked by equalizer bars" />
+
+    <!-- Twitter/X. `summary` (not `summary_large_image`) because the image here
+         is a square icon, not a 1.91:1 banner. -->
+    <meta name="twitter:card" content="summary" />
+    <meta name="twitter:title" content="AudioFlow — Turn Music Into Cinematic Audio-Reactive Visuals" />
+    <meta name="twitter:description" content="Free browser-based motion design tool that turns any track into cinematic audio-reactive visuals. Live shader editing, sandboxed Three.js scripting, and beat-synced video export." />
+    <meta name="twitter:image" content="https://audioflow.app/icon-512.png" />
+    <meta name="twitter:image:alt" content="AudioFlow logo — a gradient audio waveform flanked by equalizer bars" />
+
+    <!-- Structured data. Every claim here is checked against the app's actual
+         behaviour; do not add capabilities that are not shipped. -->
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@graph": [
+          {
+            "@type": "WebSite",
+            "@id": "https://audioflow.app/#website",
+            "url": "https://audioflow.app/",
+            "name": "AudioFlow",
+            "description": "Browser-based motion design tool for turning music into cinematic audio-reactive visuals.",
+            "inLanguage": "en"
+          },
+          {
+            "@type": "SoftwareApplication",
+            "@id": "https://audioflow.app/#app",
+            "name": "AudioFlow",
+            "url": "https://audioflow.app/",
+            "applicationCategory": "MultimediaApplication",
+            "applicationSubCategory": "Music Visualizer",
+            "operatingSystem": "Any (modern web browser with WebGL2)",
+            "browserRequirements": "Requires WebGL2 and the Web Audio API. Video export requires WebCodecs.",
+            "description": "Free browser-based motion design tool that turns any audio track into cinematic audio-reactive visuals, with a live WebGL shader editor, sandboxed Three.js scene scripting, and beat-synced video export.",
+            "image": "https://audioflow.app/icon-512.png",
+            "isAccessibleForFree": true,
+            "offers": {
+              "@type": "Offer",
+              "price": "0",
+              "priceCurrency": "USD"
+            },
+            "featureList": [
+              "11 built-in audio-reactive visual scenes",
+              "Live GLSL fragment and vertex shader editing",
+              "Sandboxed Three.js scene scripting",
+              "Real-time Web Audio frequency analysis across five bands, from bass to treble",
+              "Tempo detection and deterministic beat-synced motion",
+              "Video export at 1080p (30/60 fps) and 1440p (30 fps)",
+              "Runs entirely client-side — audio is never uploaded"
+            ],
+            "isPartOf": { "@id": "https://audioflow.app/#website" }
+          }
+        ]
+      }
+    </script>
+
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700&family=Space+Grotesk:wght@400;500;600;700&family=Cinzel:wght@500;700&display=swap" rel="stylesheet">

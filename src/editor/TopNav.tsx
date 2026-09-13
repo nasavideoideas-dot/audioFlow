@@ -20,6 +20,7 @@ import { VISUAL_WORLDS, getAllVisualWorlds, findWorldMetadata } from '../scenes/
 import { subscribeProgrammaticWorlds } from '../scenes/programmaticWorldStorage';
 import { PRESETS } from '../presets/presetsData';
 import { DEMO_TRACKS } from '../audio/demoTracks';
+import { Link } from '../site/router';
 
 interface TopNavProps {
   projectName: string;
@@ -120,14 +121,15 @@ export const TopNav: React.FC<TopNavProps> = React.memo(({
     >
       {/* 1. Left: Brand, Project Identity & History */}
       <div className="flex items-center gap-3 min-w-0">
-        <div className="flex items-center gap-2 shrink-0">
-          <div className="w-5 h-5 rounded bg-gradient-to-tr from-sky-500 to-indigo-500 flex items-center justify-center shadow">
-            <span className="font-mono text-[10px] font-bold text-black tracking-tighter">AF</span>
+        <Link to="/" className="flex items-center gap-2.5 shrink-0">
+          <div className="flex items-center gap-2 shrink-0">
+            <img src="/icon-192.png" alt="AudioFlow Logo" className="w-7 h-7" />
+            <span className="font-display font-semibold text-xs tracking-wider uppercase text-neutral-100 hidden sm:inline">
+              AUDIOFLOW
+            </span>
           </div>
-          <span className="font-display font-semibold text-xs tracking-wider uppercase text-neutral-100 hidden sm:inline">
-            AUDIOFLOW
-          </span>
-        </div>
+        </Link>
+
 
         <div className="h-3.5 w-px bg-[#1e2430] shrink-0" />
 
@@ -191,9 +193,8 @@ export const TopNav: React.FC<TopNavProps> = React.memo(({
             id="btn-nav-undo"
             onClick={onUndo}
             disabled={!canUndo}
-            className={`p-1.5 rounded hover:bg-white/5 transition-colors cursor-pointer ${
-              canUndo ? 'hover:text-white' : 'opacity-25 cursor-not-allowed'
-            }`}
+            className={`p-1.5 rounded hover:bg-white/5 transition-colors cursor-pointer ${canUndo ? 'hover:text-white' : 'opacity-25 cursor-not-allowed'
+              }`}
             title="Undo (Ctrl+Z)"
           >
             <Undo2 size={13} />
@@ -202,9 +203,8 @@ export const TopNav: React.FC<TopNavProps> = React.memo(({
             id="btn-nav-redo"
             onClick={onRedo}
             disabled={!canRedo}
-            className={`p-1.5 rounded hover:bg-white/5 transition-colors cursor-pointer ${
-              canRedo ? 'hover:text-white' : 'opacity-25 cursor-not-allowed'
-            }`}
+            className={`p-1.5 rounded hover:bg-white/5 transition-colors cursor-pointer ${canRedo ? 'hover:text-white' : 'opacity-25 cursor-not-allowed'
+              }`}
             title="Redo (Ctrl+Y)"
           >
             <Redo2 size={13} />
@@ -245,9 +245,8 @@ export const TopNav: React.FC<TopNavProps> = React.memo(({
                     onSelectWorld(w.id);
                     setShowWorldDropdown(false);
                   }}
-                  className={`w-full px-3 py-1.5 text-left text-xs flex flex-col hover:bg-[#1c2230] transition-colors cursor-pointer ${
-                    w.id === activeWorldId ? 'bg-sky-950/40 text-sky-300 font-medium' : 'text-neutral-300'
-                  }`}
+                  className={`w-full px-3 py-1.5 text-left text-xs flex flex-col hover:bg-[#1c2230] transition-colors cursor-pointer ${w.id === activeWorldId ? 'bg-sky-950/40 text-sky-300 font-medium' : 'text-neutral-300'
+                    }`}
                 >
                   <div className="flex items-center justify-between">
                     <div className="flex items-center gap-1.5">
@@ -300,9 +299,8 @@ export const TopNav: React.FC<TopNavProps> = React.memo(({
                     onSelectPreset(p.id);
                     setShowPresetDropdown(false);
                   }}
-                  className={`w-full px-3 py-1.5 text-left text-xs flex flex-col hover:bg-[#1c2230] transition-colors cursor-pointer ${
-                    p.id === activePresetId ? 'bg-amber-950/40 text-amber-300 font-medium' : 'text-neutral-300'
-                  }`}
+                  className={`w-full px-3 py-1.5 text-left text-xs flex flex-col hover:bg-[#1c2230] transition-colors cursor-pointer ${p.id === activePresetId ? 'bg-amber-950/40 text-amber-300 font-medium' : 'text-neutral-300'
+                    }`}
                 >
                   <div className="flex items-center justify-between">
                     <span>{p.name}</span>
@@ -372,11 +370,10 @@ export const TopNav: React.FC<TopNavProps> = React.memo(({
                     if (onSelectDemoTrack) onSelectDemoTrack(t.id);
                     setShowAudioDropdown(false);
                   }}
-                  className={`w-full px-3 py-1.5 text-left text-xs flex items-center justify-between hover:bg-[#1c2230] transition-colors cursor-pointer ${
-                    audioTrackTitle === t.title
+                  className={`w-full px-3 py-1.5 text-left text-xs flex items-center justify-between hover:bg-[#1c2230] transition-colors cursor-pointer ${audioTrackTitle === t.title
                       ? 'bg-sky-950/40 text-sky-300 font-medium'
                       : 'text-neutral-300'
-                  }`}
+                    }`}
                 >
                   <div className="flex flex-col">
                     <span>{t.title}</span>
@@ -407,11 +404,10 @@ export const TopNav: React.FC<TopNavProps> = React.memo(({
             <button
               id="btn-nav-shader-library"
               onClick={onOpenShaderLibrary}
-              className={`p-1.5 rounded-md transition-colors cursor-pointer ${
-                activeWorldId === 'shader-library'
+              className={`p-1.5 rounded-md transition-colors cursor-pointer ${activeWorldId === 'shader-library'
                   ? 'bg-sky-500/20 text-sky-300'
                   : 'hover:text-white hover:bg-white/5'
-              }`}
+                }`}
               title="Browse GLSL Shader Templates"
             >
               <Sparkles size={14} />
@@ -445,11 +441,10 @@ export const TopNav: React.FC<TopNavProps> = React.memo(({
         <button
           id="btn-nav-toggle-settings"
           onClick={onToggleSettings}
-          className={`p-1.5 rounded-lg border transition-colors cursor-pointer ${
-            isSettingsOpen
+          className={`p-1.5 rounded-lg border transition-colors cursor-pointer ${isSettingsOpen
               ? 'bg-[#181d28] border-[#2c3547] text-sky-400 shadow-sm'
               : 'bg-[#10131a] border-[#1e2430] text-neutral-400 hover:text-white hover:border-neutral-600'
-          }`}
+            }`}
           title={isSettingsOpen ? 'Hide Inspector Settings' : 'Show Inspector Settings'}
         >
           <Sliders size={14} />

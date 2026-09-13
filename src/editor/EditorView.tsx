@@ -21,6 +21,7 @@ import { Timeline } from '../timeline/Timeline';
 import { AudioMappingModal } from './AudioMappingModal';
 import { ProjectsModal } from '../components/ProjectsModal';
 import { ExportModal } from './ExportModal';
+import { coerceExportConfig } from '../export/exportConstraints';
 import { ShaderLibraryModal } from './ShaderLibraryModal';
 import { Globe, Upload, Tv, Smartphone, Square, Maximize2, RotateCcw, RefreshCw, AlertCircle, X } from 'lucide-react';
 import { SceneManager } from '../renderer/SceneManager';
@@ -948,7 +949,7 @@ export const EditorView: React.FC<EditorViewProps> = ({
             onUpdateExport={(up) =>
               updateProject((prev) => ({
                 ...prev,
-                exportConfig: { ...prev.exportConfig, ...up },
+                exportConfig: coerceExportConfig({ ...prev.exportConfig, ...up }),
               }))
             }
             onTriggerExport={() => setIsExportModalOpen(true)}
@@ -1026,7 +1027,7 @@ export const EditorView: React.FC<EditorViewProps> = ({
         onUpdateExportConfig={(up) =>
           updateProject((prev) => ({
             ...prev,
-            exportConfig: { ...prev.exportConfig, ...up },
+            exportConfig: coerceExportConfig({ ...prev.exportConfig, ...up }),
           }))
         }
         onPlayAudioForExport={async () => {
