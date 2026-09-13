@@ -311,6 +311,9 @@ export class AudioEngine {
    * Prepares the offline analysis cache with specific sensitivities
    */
   public prepareOfflineAnalysis(sensitivities?: AudioSensitivities): void {
+    if (!this.offlineResult && this.audioBuffer) {
+      this.offlineResult = analyzeAudioBufferDeterministically(this.audioBuffer);
+    }
     if (this.offlineResult && sensitivities) {
       this.offlineResult.prepareSensitivities(sensitivities);
     }
@@ -320,6 +323,9 @@ export class AudioEngine {
    * Returns deterministic audio features at an exact simulation timestamp
    */
   public getFeaturesAtTime(simTime: number, sensitivities?: AudioSensitivities): AudioFeatures {
+    if (!this.offlineResult && this.audioBuffer) {
+      this.offlineResult = analyzeAudioBufferDeterministically(this.audioBuffer);
+    }
     if (this.offlineResult) {
       return this.offlineResult.getFeaturesAtTime(simTime, sensitivities);
     }

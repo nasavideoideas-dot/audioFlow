@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   X,
   Download,
@@ -12,6 +12,7 @@ import {
   Sparkles,
   Sliders,
   Check,
+  Activity,
 } from 'lucide-react';
 import { ExportConfig, Project } from '../types';
 import { ExportProgress, VideoExporter, getExportDimensions } from '../export/VideoExporter';
@@ -53,6 +54,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
   const [isDone, setIsDone] = useState(false);
   const [downloadUrl, setDownloadUrl] = useState<string | null>(null);
   const [remotionJsonCopied, setRemotionJsonCopied] = useState(false);
+  const previewCanvasRef = useRef<HTMLCanvasElement | null>(null);
 
   // Dispatch modal-active event so real-time preview animation loop is suspended
   useEffect(() => {
@@ -88,7 +90,11 @@ export const ExportModal: React.FC<ExportModalProps> = ({
     setIsDone(false);
     setDownloadUrl(null);
 
-    const isOffline = (project.exportConfig.exportMode || 'realtime') === 'offline-deterministic';
+    const isHighRes = project.exportConfig.resolution === '1440p' || project.exportConfig.resolution === '4K' || width >= 2560 || height >= 2560;
+    const effectiveExportMode = (isHighRes || project.exportConfig.exportMode === 'offline-deterministic')
+      ? 'offline-deterministic'
+      : (project.exportConfig.exportMode || 'realtime');
+    const isOffline = effectiveExportMode === 'offline-deterministic';
     const canUseWebCodecs =
       typeof window !== 'undefined' &&
       typeof (window as any).VideoEncoder !== 'undefined' &&
@@ -122,12 +128,21 @@ export const ExportModal: React.FC<ExportModalProps> = ({
         width,
         height,
         format: project.exportConfig.format,
-        exportMode: project.exportConfig.exportMode || 'realtime',
+        exportMode: effectiveExportMode,
         audioStream,
         audioBuffer,
         textConfig: project.textConfig,
         getBeatPulse,
         renderOfflineFrame: onRenderOfflineFrame,
+        onFrameRendered: (renderedSource) => {
+          const previewCanvas = previewCanvasRef.current;
+          if (previewCanvas) {
+            const ctx = previewCanvas.getContext('2d');
+            if (ctx) {
+              ctx.drawImage(renderedSource as any, 0, 0, previewCanvas.width, previewCanvas.height);
+            }
+          }
+        },
         onProgress: (progress) => {
           setExportProgress(progress);
           if (progress.isComplete && progress.blobUrl) {
@@ -224,7 +239,10 @@ export const ExportModal: React.FC<ExportModalProps> = ({
               <div className="flex items-center justify-between text-neutral-300 font-medium">
                 <span className="flex items-center gap-2 text-white">
                   <Loader2 size={16} className="animate-spin text-sky-400" />
-                  Recording Visualizer at {width}×{height} ({project.exportConfig.fps} FPS)...
+                  {exportProgress.statusMessage ||
+                    (exportProgress.progress >= 95
+                      ? `Finalizing ${width}×${height} video & audio sync...`
+                      : `Recording Visualizer at ${width}×${height} (${project.exportConfig.fps} FPS)...`)}
                 </span>
                 <span className="font-mono text-sky-400 text-sm font-semibold">
                   {exportProgress.progress}%
@@ -246,6 +264,106 @@ export const ExportModal: React.FC<ExportModalProps> = ({
                 <span>
                   Est. Remaining: <strong className="text-white">{exportProgress.estimatedRemainingSec}s</strong>
                 </span>
+              </div>
+
+              {/* Live Render Monitor Viewport */}
+              <div className="relative rounded-xl overflow-hidden bg-black/95 border border-[#242b3b] shadow-2xl">
+                <div className="aspect-video w-full flex items-center justify-center relative bg-[#050608]">
+                  <canvas
+                    ref={previewCanvasRef}
+                    width={480}
+                    height={270}
+                    className="w-full h-full object-contain block"
+                  />
+                  {/* Live Recording HUD Badge */}
+                  <div className="absolute top-2.5 left-2.5 flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-black/80 border border-red-500/40 text-[10px] font-mono font-semibold text-red-400 backdrop-blur-md">
+                    <span className="w-2 h-2 rounded-full bg-red-500 animate-pulse inline-block" />
+                    <span>RECORDER ACTIVE</span>
+                  </div>
+                  {/* Frame Counter HUD */}
+                  <div className="absolute top-2.5 right-2.5 px-2.5 py-1 rounded-full bg-black/80 border border-white/10 text-[10px] font-mono text-neutral-300 backdrop-blur-md">
+                    FRAME {exportProgress.currentFrame || Math.round((exportProgress.currentSec || 0) * (project.exportConfig.fps || 30))} / {exportProgress.totalFrames || Math.round((exportProgress.totalSec || 32) * (project.exportConfig.fps || 30))}
+                  </div>
+                  {/* Timestamp HUD */}
+                  <div className="absolute bottom-2.5 left-2.5 px-2 py-0.5 rounded bg-black/80 text-[10px] font-mono text-neutral-400">
+                    {Math.floor(exportProgress.currentSec / 60).toString().padStart(2, '0')}:{(exportProgress.currentSec % 60).toString().padStart(2, '0')} / {Math.floor(exportProgress.totalSec / 60).toString().padStart(2, '0')}:{(exportProgress.totalSec % 60).toString().padStart(2, '0')}
+                  </div>
+                </div>
+
+                {/* Live Audio Reactivity VU Meters */}
+                <div className="p-3 bg-[#0d1017] border-t border-[#1e232d] space-y-2">
+                  <div className="flex items-center justify-between text-[10px] font-mono text-neutral-400">
+                    <span className="flex items-center gap-1.5 text-neutral-300">
+                      <Activity size={12} className="text-sky-400" />
+                      <span>Audio Reactivity Telemetry</span>
+                    </span>
+                    <span className="text-cyan-400 font-semibold">
+                      Beat Pulse: {Math.round((exportProgress.activeFeatures?.beatPulse ?? (getBeatPulse ? getBeatPulse() : 0)) * 100)}%
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-4 gap-2">
+                    {/* Bass */}
+                    <div className="space-y-1">
+                      <div className="flex justify-between text-[9px] font-mono text-neutral-400">
+                        <span>BASS</span>
+                        <span className="text-sky-300">
+                          {Math.round((exportProgress.activeFeatures?.bass ?? 0) * 100)}%
+                        </span>
+                      </div>
+                      <div className="h-1.5 w-full bg-neutral-800 rounded-full overflow-hidden">
+                        <div
+                          className="h-full bg-sky-400 rounded-full transition-all duration-75"
+                          style={{ width: `${Math.min(100, Math.round((exportProgress.activeFeatures?.bass ?? 0) * 100))}%` }}
+                        />
+                      </div>
+                    </div>
+                    {/* Mid */}
+                    <div className="space-y-1">
+                      <div className="flex justify-between text-[9px] font-mono text-neutral-400">
+                        <span>MID</span>
+                        <span className="text-indigo-300">
+                          {Math.round((exportProgress.activeFeatures?.mid ?? 0) * 100)}%
+                        </span>
+                      </div>
+                      <div className="h-1.5 w-full bg-neutral-800 rounded-full overflow-hidden">
+                        <div
+                          className="h-full bg-indigo-400 rounded-full transition-all duration-75"
+                          style={{ width: `${Math.min(100, Math.round((exportProgress.activeFeatures?.mid ?? 0) * 100))}%` }}
+                        />
+                      </div>
+                    </div>
+                    {/* Treble */}
+                    <div className="space-y-1">
+                      <div className="flex justify-between text-[9px] font-mono text-neutral-400">
+                        <span>TREBLE</span>
+                        <span className="text-purple-300">
+                          {Math.round((exportProgress.activeFeatures?.treble ?? 0) * 100)}%
+                        </span>
+                      </div>
+                      <div className="h-1.5 w-full bg-neutral-800 rounded-full overflow-hidden">
+                        <div
+                          className="h-full bg-purple-400 rounded-full transition-all duration-75"
+                          style={{ width: `${Math.min(100, Math.round((exportProgress.activeFeatures?.treble ?? 0) * 100))}%` }}
+                        />
+                      </div>
+                    </div>
+                    {/* Energy */}
+                    <div className="space-y-1">
+                      <div className="flex justify-between text-[9px] font-mono text-neutral-400">
+                        <span>ENERGY</span>
+                        <span className="text-emerald-300">
+                          {Math.round((exportProgress.activeFeatures?.energy ?? 0) * 100)}%
+                        </span>
+                      </div>
+                      <div className="h-1.5 w-full bg-neutral-800 rounded-full overflow-hidden">
+                        <div
+                          className="h-full bg-emerald-400 rounded-full transition-all duration-75"
+                          style={{ width: `${Math.min(100, Math.round((exportProgress.activeFeatures?.energy ?? 0) * 100))}%` }}
+                        />
+                      </div>
+                    </div>
+                  </div>
+                </div>
               </div>
 
               {/* Live Status Indicators */}
@@ -478,7 +596,13 @@ export const ExportModal: React.FC<ExportModalProps> = ({
                   {(['1080p', '1440p', '4K'] as const).map((res) => (
                     <button
                       key={res}
-                      onClick={() => onUpdateExportConfig({ resolution: res })}
+                      onClick={() => {
+                        const isHighRes = res === '1440p' || res === '4K';
+                        onUpdateExportConfig({
+                          resolution: res,
+                          ...(isHighRes ? { exportMode: 'offline-deterministic' } : {}),
+                        });
+                      }}
                       className={`py-2 px-2 rounded-lg border text-center transition cursor-pointer flex flex-col items-center ${
                         project.exportConfig.resolution === res
                           ? 'bg-sky-950/70 border-sky-400 text-sky-200 shadow-[0_0_12px_rgba(56,189,248,0.2)]'

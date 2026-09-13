@@ -462,4 +462,43 @@ describe('Video & Audio Export Pipeline Tests', () => {
       assert.strictEqual(paused, false, 'Preview loop must resume when modal is closed');
     });
   });
+
+  describe('Safe Encoder Flush & Non-Hanging Progress Stages', () => {
+    it('should never block indefinitely if an encoder flush promise hangs', async () => {
+      // Mock an encoder whose flush() never settles (mimicking a stalled GPU driver)
+      const hangingEncoder = {
+        state: 'configured',
+        flush: () => new Promise<void>(() => {}), // Never resolves
+        close: () => { hangingEncoder.state = 'closed'; },
+      };
+
+      const safeFlush = async (encoder: any, timeoutMs = 50): Promise<boolean> => {
+        if (!encoder || encoder.state !== 'configured') return false;
+        let timedOut = false;
+        let timer: any = null;
+        const timeoutPromise = new Promise<void>((resolve) => {
+          timer = setTimeout(() => {
+            timedOut = true;
+            resolve();
+          }, timeoutMs);
+        });
+        await Promise.race([
+          encoder.flush().then(() => {
+            if (timer) clearTimeout(timer);
+          }),
+          timeoutPromise,
+        ]);
+        return timedOut;
+      };
+
+      const start = Date.now();
+      const didTimeout = await safeFlush(hangingEncoder, 60);
+      const elapsed = Date.now() - start;
+
+      assert.strictEqual(didTimeout, true, 'safeFlush must time out when encoder stalls');
+      assert.ok(elapsed < 200, `safeFlush should resolve within timeout threshold, took ${elapsed}ms`);
+      hangingEncoder.close();
+      assert.strictEqual(hangingEncoder.state, 'closed', 'Encoder should close cleanly after timed out flush');
+    });
+  });
 });

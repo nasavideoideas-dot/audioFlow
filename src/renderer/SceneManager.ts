@@ -505,6 +505,8 @@ export class SceneManager {
     const loader = new THREE.TextureLoader();
     loader.load(url, (texture) => {
       texture.mapping = THREE.EquirectangularReflectionMapping;
+      texture.colorSpace = THREE.SRGBColorSpace;
+      texture.needsUpdate = true;
       this.customSkyboxTexture = texture;
       this.scene.background = texture;
       this.scene.environment = texture;
@@ -528,6 +530,7 @@ export class SceneManager {
     this.customVideoElement = video;
     this.customVideoTexture = new THREE.VideoTexture(video);
     this.customVideoTexture.mapping = THREE.EquirectangularReflectionMapping;
+    this.customVideoTexture.colorSpace = THREE.SRGBColorSpace;
     this.scene.background = this.customVideoTexture;
   }
 
@@ -904,6 +907,7 @@ export class SceneManager {
       }
     } else if (env.type === 'solid') {
       this.scene.background = new THREE.Color(0x050608);
+      this.scene.environment = null;
     } else {
       const preset = env.preset || 'deep-space';
       if (this.currentEnvPreset !== preset || !this.proceduralSkyboxTexture) {
@@ -917,10 +921,34 @@ export class SceneManager {
       }
     }
 
-    // Skybox Slow Orbit Rotation
-    if (this.scene.background instanceof THREE.Texture && (env.rotationSpeed ?? 0) > 0) {
-      this.envRotationAngle += delta * (env.rotationSpeed ?? 0.3) * 0.02;
-      this.scene.background.offset.x = this.envRotationAngle % 1.0;
+    // Skybox Slow Orbit Rotation & Audio-Reactive Modulation
+    if (this.scene.background instanceof THREE.Texture) {
+      if ((env.rotationSpeed ?? 0) > 0) {
+        this.envRotationAngle += delta * (env.rotationSpeed ?? 0.3) * 0.05;
+      }
+      if ('backgroundRotation' in this.scene && (this.scene as any).backgroundRotation) {
+        (this.scene as any).backgroundRotation.y = this.envRotationAngle;
+      }
+      if ('environmentRotation' in this.scene && (this.scene as any).environmentRotation) {
+        (this.scene as any).environmentRotation.y = this.envRotationAngle;
+      }
+
+      // Audio-Reactive Skybox Image Modulation (Exposure, Beat Pulse, and Blur)
+      const audioSkyboxPulse = env.audioReactiveDimming
+        ? (features.beatPulse * 0.55 + features.bassValue * 0.35 + features.energyValue * 0.15)
+        : 0;
+      const baseEnvExposure = env.exposure ?? 1.0;
+      const dynamicExposure = baseEnvExposure * (1.0 + audioSkyboxPulse * 0.7);
+
+      if ('backgroundIntensity' in this.scene) {
+        (this.scene as any).backgroundIntensity = dynamicExposure;
+      }
+      if ('environmentIntensity' in this.scene) {
+        (this.scene as any).environmentIntensity = dynamicExposure * 0.85;
+      }
+      if ('backgroundBlurriness' in this.scene) {
+        (this.scene as any).backgroundBlurriness = Math.max(0, Math.min(1, env.blur ?? 0));
+      }
     }
 
     // Dynamic Three-Point Studio Lighting Rig Update
@@ -996,6 +1024,14 @@ export class SceneManager {
     // Render through full-screen post-processing pipeline
     try {
       this.composer.render(delta);
+      const gl = this.renderer.getContext();
+      if (gl) {
+        if (this.isExporting && typeof (gl as any).finish === 'function') {
+          (gl as any).finish();
+        } else if (typeof gl.flush === 'function') {
+          gl.flush();
+        }
+      }
     } catch (renderError: any) {
       if (renderError?.message?.includes('context') || this.renderer.getContext()?.isContextLost?.()) {
         console.warn('AudioFlow: WebGL context lost during render loop execution:', renderError);

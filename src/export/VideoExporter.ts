@@ -14,6 +14,16 @@ export interface ExportProgress {
   fileSizeMb?: number;
   mimeType?: string;
   fileExtension?: 'mp4' | 'webm';
+  statusMessage?: string;
+  currentFrame?: number;
+  totalFrames?: number;
+  activeFeatures?: {
+    bass: number;
+    mid: number;
+    treble: number;
+    beatPulse: number;
+    energy: number;
+  };
 }
 
 export interface VideoExportOptions {
@@ -30,6 +40,7 @@ export interface VideoExportOptions {
   getBeatPulse?: () => number;
   getCurrentTime?: () => number;
   renderOfflineFrame?: (time: number, delta: number) => Promise<any> | any;
+  onFrameRendered?: (canvas: CanvasImageSource, simTime: number, features?: any) => void;
   onProgress: (progress: ExportProgress) => void;
 }
 
@@ -355,7 +366,8 @@ export class VideoExporter {
   private activeAudioEncoder: AudioEncoder | null = null;
 
   public async exportCanvasVideo(options: VideoExportOptions): Promise<string> {
-    const isOffline = options.exportMode === 'offline-deterministic' && !!options.renderOfflineFrame;
+    const isHighRes = (options.width && options.width >= 2560) || (options.height && options.height >= 2560);
+    const isOffline = (options.exportMode === 'offline-deterministic' || isHighRes) && !!options.renderOfflineFrame;
     const hasWebCodecs =
       typeof window !== 'undefined' &&
       typeof (window as any).VideoEncoder !== 'undefined' &&
@@ -413,12 +425,12 @@ export class VideoExporter {
     const delta = 1 / fps;
     const frameDurationUs = Math.round(1_000_000 / fps);
 
-    // Bitrate targeting: crystal-clear video without overwhelming hardware encoders
-    let videoBitrate = 22_000_000; // 22 Mbps for 1080p
+    // Bitrate targeting: profile-compliant video bitrates that respect H.264 level limits
+    let videoBitrate = 16_000_000; // 16 Mbps for 1080p
     if (width >= 3840 || height >= 3840) {
-      videoBitrate = 52_000_000; // 52 Mbps for 4K
+      videoBitrate = 36_000_000; // 36 Mbps for 4K (safe for H.264 Level 5.1/5.2)
     } else if (width >= 2560 || height >= 2560) {
-      videoBitrate = 34_000_000; // 34 Mbps for 1440p
+      videoBitrate = 24_000_000; // 24 Mbps for 1440p (safe for H.264 Level 5.0/5.1)
     }
     if (fps === 60) {
       videoBitrate = Math.round(videoBitrate * 1.25);
@@ -426,29 +438,86 @@ export class VideoExporter {
 
     const isWebm = format === 'webm';
 
-    // 2. Video codec negotiation
+    // 2. Video codec negotiation tailored to target output resolution and framerate
     let chosenVideoCodec = '';
-    const videoCandidates = isWebm
-      ? ['vp09.00.10.08', 'vp09.00.41.08', 'vp09.00.50.08', 'vp8']
-      : [
-          // AVC / H.264 profiles
-          'avc1.640034', 'avc1.640033', 'avc1.640032', 'avc1.64002a', 'avc1.640028',
-          'avc1.4d0034', 'avc1.4d0033', 'avc1.4d0032', 'avc1.4d002a', 'avc1.4d0028', 'avc1.4d001f',
-          'avc1.420034', 'avc1.420033', 'avc1.42002a', 'avc1.420028', 'avc1.42001f', 'avc1.42001e',
-          'avc1',
-          'vp09.00.10.08',
+    let videoCandidates: string[];
+    if (isWebm) {
+      if (width >= 3840 || height >= 3840) {
+        videoCandidates = ['vp09.00.51.08', 'vp09.00.50.08', 'vp09.00.41.08', 'vp8'];
+      } else if (width >= 2560 || height >= 2560) {
+        videoCandidates = ['vp09.00.41.08', 'vp09.00.50.08', 'vp8'];
+      } else {
+        videoCandidates = ['vp09.00.41.08', 'vp09.00.40.08', 'vp09.00.10.08', 'vp8'];
+      }
+    } else {
+      // MP4 container:
+      // Note: 1440p @ 60fps strictly requires H.264 Level 5.1 (avc1.*33) or Level 5.2 (avc1.*34)
+      // Level 5.0 (avc1.*32) is limited to 30fps maximum and will fail or freeze at 60fps.
+      if (width >= 3840 || height >= 3840) {
+        videoCandidates = [
+          'avc1.640034', // High Profile Level 5.2 (4K 60fps)
+          'avc1.640033', // High Profile Level 5.1 (4K 30fps)
+          'avc1.4d0034', // Main Profile Level 5.2
+          'avc1.4d0033', // Main Profile Level 5.1
+          'avc1.420034', // Baseline Profile Level 5.2
+          'avc1.420033', // Baseline Profile Level 5.1
+          'av01.0.12M.08', // AV1 Main Level 5.0 (4K)
+          'av01.0.08M.08',
+          'vp09.00.51.08', // VP9 Profile 0 Level 5.1 (4K 60fps)
+          'vp09.00.50.08', // VP9 Profile 0 Level 5.0
+        ];
+      } else if (width >= 2560 || height >= 2560) {
+        videoCandidates = fps === 60
+          ? [
+              'avc1.640033', // High Profile Level 5.1 (1440p 60fps compliant)
+              'avc1.640034', // High Profile Level 5.2
+              'avc1.4d0033', // Main Profile Level 5.1
+              'avc1.4d0034', // Main Profile Level 5.2
+              'avc1.420033', // Baseline Profile Level 5.1
+              'avc1.420034', // Baseline Profile Level 5.2
+              'av01.0.08M.08', // AV1 Main Level 4.0
+              'vp09.00.41.08', // VP9 Profile 0 Level 4.1 (1440p 60fps)
+              'vp09.00.51.08', // VP9 Profile 0 Level 5.1
+            ]
+          : [
+              'avc1.640033', // High Profile Level 5.1
+              'avc1.640032', // High Profile Level 5.0 (1440p 30fps)
+              'avc1.4d0033', // Main Profile Level 5.1
+              'avc1.4d0032', // Main Profile Level 5.0
+              'avc1.420033', // Baseline Profile Level 5.1
+              'avc1.420032', // Baseline Profile Level 5.0
+              'av01.0.08M.08',
+              'vp09.00.41.08',
+              'vp09.00.50.08',
+            ];
+      } else {
+        videoCandidates = [
+          'avc1.64002a', // High Level 4.2
+          'avc1.640028', // High Level 4.0
+          'avc1.4d002a', // Main Level 4.2
+          'avc1.4d0028', // Main Level 4.0
+          'avc1.42002a', // Baseline Level 4.2
+          'avc1.420028', // Baseline Level 4.0
+          'av01.0.08M.08',
+          'vp09.00.40.08',
           'vp8',
         ];
+      }
+    }
 
     for (const cand of videoCandidates) {
       try {
-        const res = await VideoEncoder.isConfigSupported({
+        const configToCheck: any = {
           codec: cand,
           width,
           height,
           bitrate: videoBitrate,
           framerate: fps,
-        });
+        };
+        if (cand.startsWith('avc1')) {
+          configToCheck.avc = { format: 'avc' };
+        }
+        const res = await VideoEncoder.isConfigSupported(configToCheck);
         if (res.supported) {
           chosenVideoCodec = res.config?.codec || cand;
           break;
@@ -459,7 +528,11 @@ export class VideoExporter {
     }
 
     if (!chosenVideoCodec) {
-      chosenVideoCodec = isWebm ? 'vp09.00.10.08' : 'avc1.4d002a';
+      if (isWebm) {
+        chosenVideoCodec = width >= 2560 ? 'vp09.00.50.08' : 'vp09.00.41.08';
+      } else {
+        chosenVideoCodec = width >= 2560 ? 'avc1.640033' : 'avc1.4d002a';
+      }
     }
 
     // 3. Audio track preparation and validation
@@ -549,8 +622,88 @@ export class VideoExporter {
       }
     }
 
-    // 4. Initialize container Muxer
-    let muxer: any;
+    // 4. Configure VideoEncoder candidate FIRST so container muxer matches the exact codec
+    let videoEncoderError: any = null;
+    let muxer: any = null;
+
+    this.activeVideoEncoder = new VideoEncoder({
+      output: (chunk, meta) => {
+        try {
+          if (!muxer) return;
+
+          const dur = (chunk.duration && chunk.duration > 0) ? chunk.duration : frameDurationUs;
+          const data = new Uint8Array(chunk.byteLength);
+          chunk.copyTo(data);
+
+          // Ensure colorSpace is present if VP9 track in MP4 requires it
+          if (meta?.decoderConfig && !meta.decoderConfig.colorSpace) {
+            meta.decoderConfig.colorSpace = {
+              primaries: 'bt709',
+              transfer: 'bt709',
+              matrix: 'bt709',
+              fullRange: false,
+            };
+          }
+
+          if (isWebm) {
+            if ('addVideoChunkRaw' in muxer) {
+              (muxer as any).addVideoChunkRaw(data, chunk.type, chunk.timestamp, meta);
+            } else {
+              muxer.addVideoChunk(chunk, meta);
+            }
+          } else {
+            if ('addVideoChunkRaw' in muxer) {
+              (muxer as any).addVideoChunkRaw(data, chunk.type, chunk.timestamp, dur, meta);
+            } else {
+              muxer.addVideoChunk(chunk, meta);
+            }
+          }
+        } catch (err) {
+          console.error('Muxer addVideoChunk error:', err);
+          videoEncoderError = err;
+        }
+      },
+      error: (e) => {
+        console.error('VideoEncoder error:', e);
+        videoEncoderError = e;
+      },
+    });
+
+    let configured = false;
+    const candidatesToAttempt = [chosenVideoCodec, ...videoCandidates];
+    for (const codecToTry of candidatesToAttempt) {
+      if (!codecToTry) continue;
+      const hwProfiles: HardwarePreference[] = ['prefer-hardware', 'no-preference', 'prefer-software'];
+      for (const hwPref of hwProfiles) {
+        try {
+          const encoderConfig: any = {
+            codec: codecToTry,
+            width,
+            height,
+            bitrate: videoBitrate,
+            framerate: fps,
+            latencyMode: 'realtime',
+            bitrateMode: 'variable',
+            hardwareAcceleration: hwPref,
+          };
+          if (codecToTry.startsWith('avc1')) {
+            encoderConfig.avc = { format: 'avc' };
+          }
+          this.activeVideoEncoder.configure(encoderConfig);
+          chosenVideoCodec = codecToTry;
+          configured = true;
+          break;
+        } catch (hwErr) {
+          // Attempt next acceleration profile or candidate codec
+        }
+      }
+      if (configured) break;
+    }
+    if (!configured) {
+      throw new Error(`Failed to configure video encoder for ${width}x${height} (${format.toUpperCase()})`);
+    }
+
+    // 5. Initialize container Muxer matching the configured video codec
     if (isWebm) {
       muxer = new WebmMuxer({
         target: new WebmArrayBufferTarget(),
@@ -570,7 +723,11 @@ export class VideoExporter {
         firstTimestampBehavior: 'offset',
       });
     } else {
-      const mp4VideoCodec = chosenVideoCodec.startsWith('vp0') ? 'vp9' : 'avc';
+      const mp4VideoCodec = chosenVideoCodec.startsWith('av01')
+        ? 'av1'
+        : chosenVideoCodec.startsWith('vp0')
+        ? 'vp9'
+        : 'avc';
       muxer = new Mp4Muxer({
         target: new Mp4ArrayBufferTarget(),
         video: {
@@ -591,21 +748,9 @@ export class VideoExporter {
       });
     }
 
-    // Fallback AVC decoder configuration ensuring mp4-muxer finalize() never crashes
-    const defaultAvcDecoderConfig = {
-      codec: chosenVideoCodec || 'avc1.4d002a',
-      description: new Uint8Array([1, 66, 0, 31, 255, 225, 0, 10, 39, 66, 0, 31, 137, 139, 96, 80, 5, 184, 1, 0, 4, 40, 206, 60, 128]),
-      colorSpace: {
-        primaries: 'bt709',
-        transfer: 'bt709',
-        matrix: 'bt709',
-        fullRange: false,
-      },
-    };
-    let savedVideoDecoderConfig: any = null;
     let savedAudioDecoderConfig: any = null;
 
-    // 5. Configure AudioEncoder if audio plan is ready
+    // 6. Configure AudioEncoder if audio plan is ready
     let audioEncoderError: any = null;
     let audioOffset = 0;
     let totalAudioSamples = 0;
@@ -616,6 +761,7 @@ export class VideoExporter {
       this.activeAudioEncoder = new AudioEncoder({
         output: (chunk, meta) => {
           try {
+            if (!muxer) return;
             if (meta?.decoderConfig) {
               savedAudioDecoderConfig = meta.decoderConfig;
             }
@@ -673,80 +819,7 @@ export class VideoExporter {
       }
     }
 
-    // 6. Configure VideoEncoder
-    let videoEncoderError: any = null;
-    this.activeVideoEncoder = new VideoEncoder({
-      output: (chunk, meta) => {
-        try {
-          if (meta?.decoderConfig) {
-            savedVideoDecoderConfig = meta.decoderConfig;
-          }
-          const activeMeta = meta?.decoderConfig
-            ? meta
-            : (savedVideoDecoderConfig ? { decoderConfig: savedVideoDecoderConfig } : { decoderConfig: defaultAvcDecoderConfig });
-
-          const dur = (chunk.duration && chunk.duration > 0) ? chunk.duration : frameDurationUs;
-          const data = new Uint8Array(chunk.byteLength);
-          chunk.copyTo(data);
-
-          if (isWebm) {
-            if ('addVideoChunkRaw' in muxer) {
-              (muxer as any).addVideoChunkRaw(data, chunk.type, chunk.timestamp, activeMeta);
-            } else {
-              muxer.addVideoChunk(chunk, activeMeta);
-            }
-          } else {
-            if ('addVideoChunkRaw' in muxer) {
-              (muxer as any).addVideoChunkRaw(data, chunk.type, chunk.timestamp, dur, activeMeta);
-            } else {
-              muxer.addVideoChunk(chunk, activeMeta);
-            }
-          }
-        } catch (err) {
-          console.warn('Muxer addVideoChunk warning:', err);
-        }
-      },
-      error: (e) => {
-        console.error('VideoEncoder error:', e);
-        videoEncoderError = e;
-      },
-    });
-
-    try {
-      this.activeVideoEncoder.configure({
-        codec: chosenVideoCodec,
-        width,
-        height,
-        bitrate: videoBitrate,
-        framerate: fps,
-        hardwareAcceleration: 'prefer-hardware',
-      });
-    } catch (hwErr) {
-      console.info('prefer-hardware not supported, falling back to no-preference:', hwErr);
-      try {
-        this.activeVideoEncoder.configure({
-          codec: chosenVideoCodec,
-          width,
-          height,
-          bitrate: videoBitrate,
-          framerate: fps,
-          hardwareAcceleration: 'no-preference',
-        });
-      } catch (cfgErr) {
-        console.warn('VideoEncoder.configure with primary codec failed, trying fallback codec:', cfgErr);
-        chosenVideoCodec = isWebm ? 'vp8' : 'avc1.42001f';
-        this.activeVideoEncoder.configure({
-          codec: chosenVideoCodec,
-          width,
-          height,
-          bitrate: videoBitrate,
-          framerate: fps,
-          hardwareAcceleration: 'no-preference',
-        });
-      }
-    }
-
-    // 7. Setup text compositing canvas if text overlays are configured
+    // 7. Setup dedicated capture canvas for guaranteed WebGL buffer snapshotting & text compositing
     const hasText = !!(
       textConfig?.songTitle?.trim() ||
       textConfig?.artist?.trim() ||
@@ -754,14 +827,15 @@ export class VideoExporter {
       (textConfig?.enableLyrics && textConfig?.lyrics && textConfig.lyrics.length > 0)
     );
 
-    let compositeCanvas: HTMLCanvasElement | null = null;
-    let compCtx: CanvasRenderingContext2D | null = null;
-    if (hasText) {
-      compositeCanvas = document.createElement('canvas');
-      compositeCanvas.width = width;
-      compositeCanvas.height = height;
-      compCtx = compositeCanvas.getContext('2d', { alpha: false });
-    }
+    // Always use a dedicated 2D canvas to capture the WebGL drawing buffer.
+    // In Chromium, creating VideoFrame directly from an HTMLCanvasElement in the DOM
+    // that is occluded by modals can capture a stale compositor texture rather than
+    // the actively rendered WebGL buffer. 2D drawImage(webglCanvas) directly snapshots
+    // the WebGL drawing buffer synchronously.
+    const captureCanvas = document.createElement('canvas');
+    captureCanvas.width = width;
+    captureCanvas.height = height;
+    const captureCtx = captureCanvas.getContext('2d', { alpha: false });
 
     const startTime = performance.now();
     let lastReportedProgress = -1;
@@ -814,24 +888,31 @@ export class VideoExporter {
           ? getBeatPulse()
           : 0;
 
-      let canvasToEncode: CanvasImageSource = canvas;
-      if (hasText && textConfig && compCtx && compositeCanvas) {
-        compCtx.fillStyle = '#050608';
-        compCtx.fillRect(0, 0, width, height);
-        compCtx.drawImage(canvas, 0, 0, width, height);
-        renderTextOverlayToCanvas(
-          compCtx,
-          width,
-          height,
-          textConfig,
-          frameBeatPulse,
-          simTime
-        );
-        canvasToEncode = compositeCanvas;
+      if (captureCtx) {
+        captureCtx.fillStyle = '#050608';
+        captureCtx.fillRect(0, 0, width, height);
+        captureCtx.drawImage(canvas, 0, 0, width, height);
+        if (hasText && textConfig) {
+          renderTextOverlayToCanvas(
+            captureCtx,
+            width,
+            height,
+            textConfig,
+            frameBeatPulse,
+            simTime
+          );
+        }
+      }
+
+      const canvasToEncode: CanvasImageSource = captureCtx ? captureCanvas : canvas;
+
+      if (options.onFrameRendered) {
+        options.onFrameRendered(canvasToEncode, simTime, frameResult);
       }
 
       const timestampUs = Math.round(f * frameDurationUs);
-      const isKeyframe = f % (fps * 2) === 0;
+      // Keyframe every 1 second (fps frames) for solid seeking, temporal decode recovery, and level-compliant macroblock refresh
+      const isKeyframe = f % fps === 0;
 
       const videoFrame = new VideoFrame(canvasToEncode, {
         timestamp: timestampUs,
@@ -841,41 +922,46 @@ export class VideoExporter {
       try {
         if (this.activeVideoEncoder && this.activeVideoEncoder.state === 'configured') {
           this.activeVideoEncoder.encode(videoFrame, { keyFrame: isKeyframe });
+        } else {
+          throw new Error('VideoEncoder closed unexpectedly during 1440p export loop');
         }
       } finally {
         videoFrame.close();
       }
 
-      // Flow control backpressure: keep hardware encoder pipelined without memory exhaustion
-      if (this.activeVideoEncoder && this.activeVideoEncoder.encodeQueueSize > 24) {
+      // Flow control backpressure: strictly regulate in-flight frames
+      // Each 1440p frame consumes ~14.7 MB of GPU memory.
+      // Capping encodeQueueSize to max 2 frames guarantees memory usage stays under 30MB,
+      // preventing GPU process OOM, WebGL context loss, and encoder stalls.
+      const maxQueue = width >= 2560 ? 2 : 4;
+      while (
+        this.activeVideoEncoder &&
+        this.activeVideoEncoder.encodeQueueSize >= maxQueue &&
+        this.isRecording
+      ) {
         await new Promise<void>((resolve) => {
           const encoder = this.activeVideoEncoder;
-          if (!encoder || encoder.encodeQueueSize <= 12 || !this.isRecording) {
+          if (!encoder || encoder.encodeQueueSize < maxQueue || !this.isRecording) {
             return resolve();
           }
-          let timer: any = null;
-          const onDequeue = () => {
-            if (!encoder || encoder.encodeQueueSize <= 12 || !this.isRecording) {
-              if (encoder && 'removeEventListener' in encoder) {
-                encoder.removeEventListener('dequeue', onDequeue);
-              }
-              if (timer) clearTimeout(timer);
-              resolve();
-            }
-          };
-          if ('addEventListener' in encoder) {
-            encoder.addEventListener('dequeue', onDequeue);
-          }
-          timer = setTimeout(() => {
+          let resolved = false;
+          const onDone = () => {
+            if (resolved) return;
+            resolved = true;
             if (encoder && 'removeEventListener' in encoder) {
-              encoder.removeEventListener('dequeue', onDequeue);
+              encoder.removeEventListener('dequeue', onDone);
             }
             resolve();
-          }, 15);
+          };
+          if ('addEventListener' in encoder) {
+            encoder.addEventListener('dequeue', onDone, { once: true });
+          }
+          setTimeout(onDone, 20);
         });
       }
 
-      const progress = Math.min(99, Math.round((f / totalFrames) * 100));
+      // Frame loop progress spans 0% to 94% smoothly
+      const progress = Math.min(94, Math.round((f / totalFrames) * 94));
       const now = performance.now();
       if (
         progress !== lastReportedProgress &&
@@ -898,11 +984,21 @@ export class VideoExporter {
           isComplete: false,
           mimeType: isWebm ? 'video/webm' : 'video/mp4',
           fileExtension: isWebm ? 'webm' : 'mp4',
+          currentFrame: f + 1,
+          totalFrames,
+          activeFeatures: frameResult
+            ? {
+                bass: frameResult.bassValue ?? 0,
+                mid: frameResult.midValue ?? 0,
+                treble: frameResult.trebleValue ?? 0,
+                beatPulse: frameResult.beatPulse ?? 0,
+                energy: frameResult.energyValue ?? 0,
+              }
+            : undefined,
         });
       }
 
-      // Micro-yield to macrotask queue every 10 frames so DOM & cancel controls stay responsive,
-      // without throttling to monitor refresh rate (60Hz) or background tab throttling (1Hz).
+      // Micro-yield to macrotask queue every 10 frames so DOM & cancel controls stay responsive
       if (f % 10 === 0) {
         await new Promise<void>((resolve) => setTimeout(resolve, 0));
       }
@@ -923,6 +1019,41 @@ export class VideoExporter {
       }
       return '';
     }
+
+    // Report finalization stage
+    onProgress({
+      progress: 96,
+      currentSec: Math.round(durationSec),
+      totalSec: Math.round(durationSec),
+      estimatedRemainingSec: 0,
+      isRendering: true,
+      isComplete: false,
+      mimeType: isWebm ? 'video/webm' : 'video/mp4',
+      fileExtension: isWebm ? 'webm' : 'mp4',
+      statusMessage: 'Encoding remaining audio samples...',
+    });
+
+    // Helper to safely flush an encoder without hanging forever (max 2.5s)
+    const safeFlush = async (encoder: any, name: string, timeoutMs = 2500): Promise<void> => {
+      if (!encoder || encoder.state !== 'configured') return;
+      try {
+        let timer: any = null;
+        const timeoutPromise = new Promise<void>((resolve) => {
+          timer = setTimeout(() => {
+            console.warn(`${name}.flush() exceeded ${timeoutMs}ms, resolving to finalize packaging.`);
+            resolve();
+          }, timeoutMs);
+        });
+        await Promise.race([
+          encoder.flush().then(() => {
+            if (timer) clearTimeout(timer);
+          }),
+          timeoutPromise,
+        ]);
+      } catch (err) {
+        console.warn(`${name} flush error:`, err);
+      }
+    };
 
     // 7. Flush and close audio encoder if active
     if (audioPlan && this.activeAudioEncoder && this.activeAudioEncoder.state === 'configured') {
@@ -954,22 +1085,41 @@ export class VideoExporter {
         audioOffset += audioPlan.chunkSize;
       }
 
+      await safeFlush(this.activeAudioEncoder, 'AudioEncoder', 2000);
       try {
-        await this.activeAudioEncoder.flush();
-        this.activeAudioEncoder.close();
-      } catch (err) {
-        console.warn('AudioEncoder flush warning:', err);
+        const aEnc = this.activeAudioEncoder as any;
+        if (aEnc && aEnc.state !== 'closed') {
+          aEnc.close();
+        }
+      } catch (e) {
+        console.warn('AudioEncoder close warning:', e);
       }
       this.activeAudioEncoder = null;
     }
 
-    // 8. Finalize video encoder & muxer
+    // 8. Finalize video encoder
+    onProgress({
+      progress: 98,
+      currentSec: Math.round(durationSec),
+      totalSec: Math.round(durationSec),
+      estimatedRemainingSec: 0,
+      isRendering: true,
+      isComplete: false,
+      mimeType: isWebm ? 'video/webm' : 'video/mp4',
+      fileExtension: isWebm ? 'webm' : 'mp4',
+      statusMessage: 'Packaging & finalizing MP4...',
+    });
+
     if (this.activeVideoEncoder && this.activeVideoEncoder.state === 'configured') {
+      const flushTimeoutMs = width >= 2560 ? 20000 : 6000;
+      await safeFlush(this.activeVideoEncoder, 'VideoEncoder', flushTimeoutMs);
       try {
-        await this.activeVideoEncoder.flush();
-        this.activeVideoEncoder.close();
-      } catch (err) {
-        console.warn('VideoEncoder flush warning:', err);
+        const vEnc = this.activeVideoEncoder as any;
+        if (vEnc && vEnc.state !== 'closed') {
+          vEnc.close();
+        }
+      } catch (e) {
+        console.warn('VideoEncoder close warning:', e);
       }
       this.activeVideoEncoder = null;
     }
@@ -1224,6 +1374,10 @@ export class VideoExporter {
               }
             }
 
+            if (options.onFrameRendered) {
+              options.onFrameRendered(compCtx && this.compositeCanvas ? this.compositeCanvas : canvas, simTime, frameResult);
+            }
+
             const progress = Math.min(99, Math.round((f / totalFrames) * 100));
             const now = performance.now();
 
@@ -1245,6 +1399,17 @@ export class VideoExporter {
                 isComplete: false,
                 mimeType: selectedMime,
                 fileExtension: selectedMime.includes('mp4') ? 'mp4' : 'webm',
+                currentFrame: f + 1,
+                totalFrames,
+                activeFeatures: frameResult
+                  ? {
+                      bass: frameResult.bassValue ?? 0,
+                      mid: frameResult.midValue ?? 0,
+                      treble: frameResult.trebleValue ?? 0,
+                      beatPulse: frameResult.beatPulse ?? 0,
+                      energy: frameResult.energyValue ?? 0,
+                    }
+                  : undefined,
               });
             }
 
@@ -1296,7 +1461,16 @@ export class VideoExporter {
                   curTime
                 );
               }
+
+              if (options.onFrameRendered) {
+                options.onFrameRendered(this.compositeCanvas, curTime);
+              }
             } catch {}
+          } else if (options.onFrameRendered) {
+            const curTime = options.getCurrentTime
+              ? options.getCurrentTime()
+              : (Date.now() - startTime) / 1000;
+            options.onFrameRendered(canvas, curTime);
           }
           this.animFrameId = requestAnimationFrame(drawLoop);
         };

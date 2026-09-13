@@ -2432,7 +2432,12 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = React.memo(({
                     {(['1080p', '1440p', '4K'] as const).map((res) => (
                       <button
                         key={res}
-                        onClick={() => onUpdateExport({ resolution: res })}
+                        onClick={() =>
+                          onUpdateExport({
+                            resolution: res,
+                            ...(res === '1440p' || res === '4K' ? { exportMode: 'offline-deterministic' } : {}),
+                          })
+                        }
                         className={`py-2 rounded-lg border text-center font-medium transition cursor-pointer ${
                           exportConfig.resolution === res
                             ? 'bg-sky-950/60 border-sky-400 text-sky-200'
