@@ -8,6 +8,7 @@ import { ContactPage } from './site/ContactPage';
 import { TermsPage } from './site/TermsPage';
 import { DocsPage } from './site/DocsPage';
 import { NotFoundPage } from './site/NotFoundPage';
+import { Analytics } from "@vercel/analytics/react"
 
 /**
  * The landing page and the editor share state (the chosen track and world), so they stay in one
@@ -77,6 +78,7 @@ function StudioRoutes() {
 export function App() {
   return (
     <BrowserRouter>
+      <Analytics />
       <StudioRoutes />
     </BrowserRouter>
   );
